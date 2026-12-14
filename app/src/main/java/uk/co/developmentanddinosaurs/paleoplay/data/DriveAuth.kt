@@ -1,4 +1,4 @@
-package com.developmentanddinosaurs.paleoplay.data
+package uk.co.developmentanddinosaurs.paleoplay.data
 
 import android.content.Context
 import android.content.Intent

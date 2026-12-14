@@ -1,4 +1,4 @@
-package com.developmentanddinosaurs.paleoplay
+package uk.co.developmentanddinosaurs.paleoplay
 
 import android.content.Intent
 import android.os.Build
@@ -19,9 +19,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
-import com.developmentanddinosaurs.paleoplay.ui.MainViewModel
-import com.developmentanddinosaurs.paleoplay.ui.PaleoplayScreen
+import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
+import uk.co.developmentanddinosaurs.paleoplay.ui.MainViewModel
+import uk.co.developmentanddinosaurs.paleoplay.ui.PaleoplayScreen
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()

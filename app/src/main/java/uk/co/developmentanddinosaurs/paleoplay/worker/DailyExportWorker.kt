@@ -1,4 +1,4 @@
-package com.developmentanddinosaurs.paleoplay.worker
+package uk.co.developmentanddinosaurs.paleoplay.worker
 
 import android.content.Context
 import androidx.work.Constraints
@@ -8,12 +8,12 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.developmentanddinosaurs.paleoplay.data.DriveAuth
-import com.developmentanddinosaurs.paleoplay.data.DriveAuthResult
-import com.developmentanddinosaurs.paleoplay.data.DriveUploader
-import com.developmentanddinosaurs.paleoplay.data.PreferencesStore
-import com.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
-import com.developmentanddinosaurs.paleoplay.data.UsageExporter
+import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuth
+import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuthResult
+import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
+import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
+import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
+import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime

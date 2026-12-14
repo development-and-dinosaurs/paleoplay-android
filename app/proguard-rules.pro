@@ -7,10 +7,10 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.developmentanddinosaurs.paleoplay.data.**$$serializer { *; }
--keepclassmembers class com.developmentanddinosaurs.paleoplay.data.** {
+-keep,includedescriptorclasses class uk.co.developmentanddinosaurs.paleoplay.data.**$$serializer { *; }
+-keepclassmembers class uk.co.developmentanddinosaurs.paleoplay.data.** {
     *** Companion;
 }
--keepclasseswithmembers class com.developmentanddinosaurs.paleoplay.data.** {
+-keepclasseswithmembers class uk.co.developmentanddinosaurs.paleoplay.data.** {
     kotlinx.serialization.KSerializer serializer(...);
 }

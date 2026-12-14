@@ -1,4 +1,4 @@
-package com.developmentanddinosaurs.paleoplay.ui
+package uk.co.developmentanddinosaurs.paleoplay.ui
 
 import android.app.Application
 import android.content.Intent
@@ -7,16 +7,16 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.developmentanddinosaurs.paleoplay.data.DriveAuth
-import com.developmentanddinosaurs.paleoplay.data.DriveAuthResult
-import com.developmentanddinosaurs.paleoplay.data.DriveUploader
-import com.developmentanddinosaurs.paleoplay.data.GameUsageEntry
-import com.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
-import com.developmentanddinosaurs.paleoplay.data.PreferencesStore
-import com.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
-import com.developmentanddinosaurs.paleoplay.data.UsageCollector
-import com.developmentanddinosaurs.paleoplay.data.UsageExporter
-import com.developmentanddinosaurs.paleoplay.worker.DailyExportWorker
+import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuth
+import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuthResult
+import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
+import uk.co.developmentanddinosaurs.paleoplay.data.GameUsageEntry
+import uk.co.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
+import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
+import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
+import uk.co.developmentanddinosaurs.paleoplay.data.UsageCollector
+import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
+import uk.co.developmentanddinosaurs.paleoplay.worker.DailyExportWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

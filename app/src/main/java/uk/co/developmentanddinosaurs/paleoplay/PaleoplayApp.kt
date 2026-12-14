@@ -1,8 +1,8 @@
-package com.developmentanddinosaurs.paleoplay
+package uk.co.developmentanddinosaurs.paleoplay
 
 import android.app.Application
-import com.developmentanddinosaurs.paleoplay.data.PreferencesStore
-import com.developmentanddinosaurs.paleoplay.worker.DailyExportWorker
+import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
+import uk.co.developmentanddinosaurs.paleoplay.worker.DailyExportWorker
 
 class PaleoplayApp : Application() {
     override fun onCreate() {

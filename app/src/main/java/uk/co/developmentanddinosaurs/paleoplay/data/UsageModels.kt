@@ -1,4 +1,4 @@
-package com.developmentanddinosaurs.paleoplay.data
+package uk.co.developmentanddinosaurs.paleoplay.data
 
 import kotlinx.serialization.Serializable
 

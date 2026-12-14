@@ -1,4 +1,4 @@
-package com.developmentanddinosaurs.paleoplay.ui
+package uk.co.developmentanddinosaurs.paleoplay.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,8 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.developmentanddinosaurs.paleoplay.data.GameUsageEntry
-import com.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
+import uk.co.developmentanddinosaurs.paleoplay.data.GameUsageEntry
+import uk.co.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
