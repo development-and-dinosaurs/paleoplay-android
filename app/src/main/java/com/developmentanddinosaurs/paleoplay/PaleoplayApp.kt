@@ -8,7 +8,7 @@ class PaleoplayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val store = PreferencesStore(this)
-        if (store.isAutoExportEnabled() && (store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
+        if (store.isAutoExportEnabled() && (store.isDriveConnected() || store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
             DailyExportWorker.schedule(this)
         }
     }

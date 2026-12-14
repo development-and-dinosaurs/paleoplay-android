@@ -13,8 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
@@ -54,8 +54,8 @@ fun PaleoplayScreen(
     state: MainUiState,
     onRequestUsageAccess: () -> Unit,
     onRequestMediaAccess: () -> Unit,
-    onPickUsageFolder: () -> Unit,
-    onPickScreenshotsFolder: () -> Unit,
+    onConnectDrive: () -> Unit,
+    onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
     onToggleIncludeToday: (Boolean) -> Unit,
     onExportUsageNow: () -> Unit,
@@ -96,8 +96,8 @@ fun PaleoplayScreen(
                     state = state,
                     onRequestUsageAccess = onRequestUsageAccess,
                     onRequestMediaAccess = onRequestMediaAccess,
-                    onPickUsageFolder = onPickUsageFolder,
-                    onPickScreenshotsFolder = onPickScreenshotsFolder,
+                    onConnectDrive = onConnectDrive,
+                    onDisconnectDrive = onDisconnectDrive,
                     onToggleAutoExport = onToggleAutoExport,
                 )
             }
@@ -140,8 +140,8 @@ private fun SetupCard(
     state: MainUiState,
     onRequestUsageAccess: () -> Unit,
     onRequestMediaAccess: () -> Unit,
-    onPickUsageFolder: () -> Unit,
-    onPickScreenshotsFolder: () -> Unit,
+    onConnectDrive: () -> Unit,
+    onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -151,20 +151,46 @@ private fun SetupCard(
         ) {
             Text("Setup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = if (state.driveConnected) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                        contentDescription = null,
+                        tint = if (state.driveConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                    Column {
+                        Text("Google Drive", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            state.driveStatusMessage
+                                ?: if (state.driveConnected) "Uploads to GamelogUsage & GamelogScreenshots"
+                                else "Connect to sync playtime & screenshots",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (state.driveConnected) {
+                    TextButton(onClick = onDisconnectDrive) { Text("Disconnect") }
+                } else {
+                    OutlinedButton(onClick = onConnectDrive) { Text("Connect") }
+                }
+            }
+
+            HorizontalDivider()
+
             PermissionRow(
                 title = "Usage Access",
                 subtitle = if (state.hasUsageAccess) "Granted" else "Required to read game playtime",
                 granted = state.hasUsageAccess,
                 onGrant = onRequestUsageAccess,
-            )
-
-            HorizontalDivider()
-
-            FolderRow(
-                icon = Icons.Default.Folder,
-                title = "Usage Export Folder",
-                folderName = state.exportFolderName,
-                onPick = onPickUsageFolder,
             )
 
             HorizontalDivider()
@@ -178,15 +204,6 @@ private fun SetupCard(
 
             HorizontalDivider()
 
-            FolderRow(
-                icon = Icons.Default.PhotoLibrary,
-                title = "Screenshots Folder",
-                folderName = state.screenshotsFolderName,
-                onPick = onPickScreenshotsFolder,
-            )
-
-            HorizontalDivider()
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -195,7 +212,7 @@ private fun SetupCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Nightly Auto-Sync", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Exports usage & copies game screenshots around 01:00",
+                        "Uploads playtime & game screenshots around 01:00",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -246,51 +263,15 @@ private fun PermissionRow(
 }
 
 @Composable
-private fun FolderRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    title: String,
-    folderName: String?,
-    onPick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Column {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    folderName ?: "Not selected",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        OutlinedButton(onClick = onPick) {
-            Text(if (folderName == null) "Choose" else "Change")
-        }
-    }
-}
-
-@Composable
 private fun ExportCard(
     state: MainUiState,
     onToggleIncludeToday: (Boolean) -> Unit,
     onExportUsageNow: () -> Unit,
     onSyncScreenshotsNow: () -> Unit,
 ) {
+    val canUploadUsage = state.hasUsageAccess && (state.driveConnected || state.exportFolderName != null) && !state.isExporting
+    val canUploadShots = state.hasMediaAccess && (state.driveConnected || state.screenshotsFolderName != null) && !state.isSyncingScreenshots
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -300,18 +281,18 @@ private fun ExportCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = state.includeToday, onCheckedChange = onToggleIncludeToday)
-                Text("Include today in usage export (partial day)", style = MaterialTheme.typography.bodyMedium)
+                Text("Include today in playtime upload (partial day)", style = MaterialTheme.typography.bodyMedium)
             }
 
             Button(
                 onClick = onExportUsageNow,
-                enabled = state.hasUsageAccess && state.exportFolderName != null && !state.isExporting,
+                enabled = canUploadUsage,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.isExporting) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Export Playtime (Last 30 Days)")
+                    Text("Upload Playtime (Last 30 Days)")
                 }
             }
 
@@ -325,13 +306,13 @@ private fun ExportCard(
 
             OutlinedButton(
                 onClick = onSyncScreenshotsNow,
-                enabled = state.hasMediaAccess && state.screenshotsFolderName != null && !state.isSyncingScreenshots,
+                enabled = canUploadShots,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.isSyncingScreenshots) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Copy Game Screenshots (Last 14 Days)")
+                    Text("Upload Game Screenshots (Last 14 Days)")
                 }
             }
 

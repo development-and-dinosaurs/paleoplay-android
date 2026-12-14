@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -25,20 +26,12 @@ import com.developmentanddinosaurs.paleoplay.ui.PaleoplayScreen
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
-    private val usageFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            viewModel.onUsageFolderSelected(uri)
-        }
-    }
-
-    private val screenshotsFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            viewModel.onScreenshotsFolderSelected(uri)
-        }
-    }
-
     private val mediaPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         viewModel.refresh()
+    }
+
+    private val driveConsentLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        viewModel.onDriveConsentResult(result.data)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +50,9 @@ class MainActivity : ComponentActivity() {
 
             MaterialTheme(colorScheme = colorScheme) {
                 val state by viewModel.uiState.collectAsStateWithLifecycle()
+                val launchConsent: (android.content.IntentSender) -> Unit = { sender ->
+                    driveConsentLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }
                 PaleoplayScreen(
                     state = state,
                     onRequestUsageAccess = {
@@ -65,12 +61,12 @@ class MainActivity : ComponentActivity() {
                     onRequestMediaAccess = {
                         mediaPermissionLauncher.launch(ScreenshotSyncer.requiredPermission())
                     },
-                    onPickUsageFolder = { usageFolderPicker.launch(null) },
-                    onPickScreenshotsFolder = { screenshotsFolderPicker.launch(null) },
+                    onConnectDrive = { viewModel.connectGoogleDrive(launchConsent) },
+                    onDisconnectDrive = viewModel::disconnectGoogleDrive,
                     onToggleAutoExport = viewModel::setAutoExport,
                     onToggleIncludeToday = viewModel::setIncludeToday,
-                    onExportUsageNow = { viewModel.exportUsageNow() },
-                    onSyncScreenshotsNow = viewModel::syncScreenshotsNow,
+                    onExportUsageNow = { viewModel.exportUsageNow(onNeedsConsent = launchConsent) },
+                    onSyncScreenshotsNow = { viewModel.syncScreenshotsNow(onNeedsConsent = launchConsent) },
                     onRefresh = viewModel::refresh,
                     onOpenAppFilter = viewModel::loadInstalledApps,
                     onToggleAppTracked = viewModel::toggleAppTracked,

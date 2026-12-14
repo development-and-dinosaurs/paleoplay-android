@@ -2,10 +2,14 @@ package com.developmentanddinosaurs.paleoplay.ui
 
 import android.app.Application
 import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.developmentanddinosaurs.paleoplay.data.DriveAuth
+import com.developmentanddinosaurs.paleoplay.data.DriveAuthResult
+import com.developmentanddinosaurs.paleoplay.data.DriveUploader
 import com.developmentanddinosaurs.paleoplay.data.GameUsageEntry
 import com.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
 import com.developmentanddinosaurs.paleoplay.data.PreferencesStore
@@ -24,6 +28,8 @@ import java.time.LocalDate
 data class MainUiState(
     val hasUsageAccess: Boolean = false,
     val hasMediaAccess: Boolean = false,
+    val driveConnected: Boolean = false,
+    val driveStatusMessage: String? = null,
     val exportFolderName: String? = null,
     val screenshotsFolderName: String? = null,
     val autoExportEnabled: Boolean = true,
@@ -63,6 +69,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 hasUsageAccess = hasAccess,
                 hasMediaAccess = hasMedia,
+                driveConnected = store.isDriveConnected(),
                 exportFolderName = folderName,
                 screenshotsFolderName = shotsFolderName,
                 autoExportEnabled = store.isAutoExportEnabled(),
@@ -103,6 +110,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun connectGoogleDrive(onNeedsConsent: (IntentSender) -> Unit) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            when (val res = DriveAuth.authorize(ctx)) {
+                is DriveAuthResult.Authorized -> {
+                    store.setDriveConnected(true)
+                    if (store.isAutoExportEnabled()) DailyExportWorker.schedule(ctx)
+                    _uiState.update {
+                        it.copy(driveConnected = true, driveStatusMessage = "Connected to Google Drive")
+                    }
+                }
+                is DriveAuthResult.NeedsConsent -> onNeedsConsent(res.intentSender)
+                is DriveAuthResult.Error -> {
+                    _uiState.update { it.copy(driveStatusMessage = "Drive auth error: ${res.message}") }
+                }
+            }
+        }
+    }
+
+    fun onDriveConsentResult(data: Intent?) {
+        val ctx = getApplication<Application>()
+        when (val res = DriveAuth.extractTokenFromIntent(ctx, data)) {
+            is DriveAuthResult.Authorized -> {
+                store.setDriveConnected(true)
+                if (store.isAutoExportEnabled()) DailyExportWorker.schedule(ctx)
+                _uiState.update {
+                    it.copy(driveConnected = true, driveStatusMessage = "Connected to Google Drive")
+                }
+            }
+            is DriveAuthResult.Error -> {
+                _uiState.update { it.copy(driveStatusMessage = res.message) }
+            }
+            is DriveAuthResult.NeedsConsent -> Unit
+        }
+    }
+
+    fun disconnectGoogleDrive() {
+        store.setDriveConnected(false)
+        _uiState.update { it.copy(driveConnected = false, driveStatusMessage = "Disconnected") }
+    }
+
     fun loadInstalledApps() {
         val ctx = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
@@ -116,9 +164,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         runCatching { ctx.contentResolver.takePersistableUriPermission(uri, flags) }
         store.setExportTreeUri(uri)
-        if (store.isAutoExportEnabled()) {
-            DailyExportWorker.schedule(ctx)
-        }
+        if (store.isAutoExportEnabled()) DailyExportWorker.schedule(ctx)
         refresh()
     }
 
@@ -127,16 +173,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         runCatching { ctx.contentResolver.takePersistableUriPermission(uri, flags) }
         store.setScreenshotsTreeUri(uri)
-        if (store.isAutoExportEnabled()) {
-            DailyExportWorker.schedule(ctx)
-        }
+        if (store.isAutoExportEnabled()) DailyExportWorker.schedule(ctx)
         refresh()
     }
 
     fun setAutoExport(enabled: Boolean) {
         val ctx = getApplication<Application>()
         store.setAutoExportEnabled(enabled)
-        if (enabled && (store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
+        if (enabled && (store.isDriveConnected() || store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
             DailyExportWorker.schedule(ctx)
         } else {
             DailyExportWorker.cancel(ctx)
@@ -168,59 +212,103 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportUsageNow(daysBack: Int = 30) {
+    fun exportUsageNow(daysBack: Int = 30, onNeedsConsent: (IntentSender) -> Unit = {}) {
         val ctx = getApplication<Application>()
-        val treeUri = store.getExportTreeUri() ?: return
+        val useDrive = store.isDriveConnected()
+        val treeUri = store.getExportTreeUri()
+        if (!useDrive && treeUri == null) return
 
         _uiState.update { it.copy(isExporting = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val result = UsageExporter.exportRecentDays(
-                context = ctx,
-                treeUri = treeUri,
-                daysBack = daysBack,
-                includeToday = _uiState.value.includeToday,
-                includedPackages = store.getCustomIncludedPackages(),
-                excludedPackages = store.getExcludedPackages(),
-            )
-            val summary = if (result.error != null) {
-                "Usage export failed: ${result.error}"
+            val summary = if (useDrive) {
+                when (val auth = DriveAuth.authorize(ctx)) {
+                    is DriveAuthResult.Authorized -> {
+                        val res = DriveUploader.uploadRecentUsage(
+                            context = ctx,
+                            accessToken = auth.accessToken,
+                            daysBack = daysBack,
+                            includeToday = _uiState.value.includeToday,
+                            includedPackages = store.getCustomIncludedPackages(),
+                            excludedPackages = store.getExcludedPackages(),
+                        )
+                        if (res.error != null) {
+                            "Drive usage upload failed: ${res.error}"
+                        } else {
+                            "Uploaded ${res.filesWritten} day(s) (${res.totalMinutes}m) to Drive/GamelogUsage (${res.exportedAtIso.take(16).replace('T', ' ')} UTC)"
+                        }
+                    }
+                    is DriveAuthResult.NeedsConsent -> {
+                        onNeedsConsent(auth.intentSender)
+                        "Google Drive consent required"
+                    }
+                    is DriveAuthResult.Error -> "Drive auth failed: ${auth.message}"
+                }
             } else {
-                "Exported ${result.filesWritten} day(s), ${result.totalMinutes}m total (${result.exportedAtIso.take(16).replace('T', ' ')} UTC)"
-            }
-            store.setLastExportSummary(summary)
-            _uiState.update {
-                it.copy(
-                    isExporting = false,
-                    lastExportSummary = summary,
+                val res = UsageExporter.exportRecentDays(
+                    context = ctx,
+                    treeUri = treeUri!!,
+                    daysBack = daysBack,
+                    includeToday = _uiState.value.includeToday,
+                    includedPackages = store.getCustomIncludedPackages(),
+                    excludedPackages = store.getExcludedPackages(),
                 )
+                if (res.error != null) {
+                    "Usage export failed: ${res.error}"
+                } else {
+                    "Exported ${res.filesWritten} day(s), ${res.totalMinutes}m locally (${res.exportedAtIso.take(16).replace('T', ' ')} UTC)"
+                }
             }
+
+            store.setLastExportSummary(summary)
+            _uiState.update { it.copy(isExporting = false, lastExportSummary = summary) }
         }
     }
 
-    fun syncScreenshotsNow() {
+    fun syncScreenshotsNow(onNeedsConsent: (IntentSender) -> Unit = {}) {
         val ctx = getApplication<Application>()
-        val shotsUri = store.getScreenshotsTreeUri() ?: return
+        val useDrive = store.isDriveConnected()
+        val shotsUri = store.getScreenshotsTreeUri()
+        if (!useDrive && shotsUri == null) return
 
         _uiState.update { it.copy(isSyncingScreenshots = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val result = ScreenshotSyncer.syncGameScreenshots(
-                context = ctx,
-                destTreeUri = shotsUri,
-                store = store,
-                daysBack = 14,
-            )
-            val summary = if (result.error != null) {
-                "Screenshot sync failed: ${result.error}"
+            val summary = if (useDrive) {
+                when (val auth = DriveAuth.authorize(ctx)) {
+                    is DriveAuthResult.Authorized -> {
+                        val res = DriveUploader.uploadRecentScreenshots(
+                            context = ctx,
+                            accessToken = auth.accessToken,
+                            store = store,
+                            daysBack = 14,
+                        )
+                        if (res.error != null) {
+                            "Drive screenshot upload failed: ${res.error}"
+                        } else {
+                            "Uploaded ${res.copiedCount} new screenshot(s) to Drive/GamelogScreenshots (${res.matchedTotal} matched, ${res.syncedAtIso.take(16).replace('T', ' ')} UTC)"
+                        }
+                    }
+                    is DriveAuthResult.NeedsConsent -> {
+                        onNeedsConsent(auth.intentSender)
+                        "Google Drive consent required"
+                    }
+                    is DriveAuthResult.Error -> "Drive auth failed: ${auth.message}"
+                }
             } else {
-                "Copied ${result.copiedCount} new screenshot(s) (${result.matchedTotal} matched in last 14d, ${result.syncedAtIso.take(16).replace('T', ' ')} UTC)"
-            }
-            store.setLastScreenshotSummary(summary)
-            _uiState.update {
-                it.copy(
-                    isSyncingScreenshots = false,
-                    lastScreenshotSummary = summary,
+                val res = ScreenshotSyncer.syncGameScreenshots(
+                    context = ctx,
+                    destTreeUri = shotsUri!!,
+                    store = store,
+                    daysBack = 14,
                 )
+                if (res.error != null) {
+                    "Screenshot sync failed: ${res.error}"
+                } else {
+                    "Copied ${res.copiedCount} new screenshot(s) locally (${res.matchedTotal} matched, ${res.syncedAtIso.take(16).replace('T', ' ')} UTC)"
+                }
             }
+
+            store.setLastScreenshotSummary(summary)
+            _uiState.update { it.copy(isSyncingScreenshots = false, lastScreenshotSummary = summary) }
         }
     }
 }

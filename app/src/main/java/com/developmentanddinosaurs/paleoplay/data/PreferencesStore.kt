@@ -6,6 +6,13 @@ import android.net.Uri
 class PreferencesStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    fun isDriveConnected(): Boolean =
+        prefs.getBoolean(KEY_DRIVE_CONNECTED, false)
+
+    fun setDriveConnected(connected: Boolean) {
+        prefs.edit().putBoolean(KEY_DRIVE_CONNECTED, connected).apply()
+    }
+
     fun getExportTreeUri(): Uri? =
         prefs.getString(KEY_EXPORT_URI, null)?.let { Uri.parse(it) }
 
@@ -68,6 +75,7 @@ class PreferencesStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "paleoplay_prefs"
+        private const val KEY_DRIVE_CONNECTED = "drive_connected"
         private const val KEY_EXPORT_URI = "export_tree_uri"
         private const val KEY_SCREENSHOTS_URI = "screenshots_tree_uri"
         private const val KEY_COPIED_SCREENSHOTS = "copied_screenshots"

@@ -1,11 +1,16 @@
 package com.developmentanddinosaurs.paleoplay.worker
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.developmentanddinosaurs.paleoplay.data.DriveAuth
+import com.developmentanddinosaurs.paleoplay.data.DriveAuthResult
+import com.developmentanddinosaurs.paleoplay.data.DriveUploader
 import com.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import com.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import com.developmentanddinosaurs.paleoplay.data.UsageExporter
@@ -23,6 +28,54 @@ class DailyExportWorker(
         val store = PreferencesStore(applicationContext)
         var shouldRetry = false
 
+        if (store.isDriveConnected()) {
+            when (val auth = DriveAuth.authorize(applicationContext)) {
+                is DriveAuthResult.Authorized -> {
+                    val usageRes = DriveUploader.uploadRecentUsage(
+                        context = applicationContext,
+                        accessToken = auth.accessToken,
+                        daysBack = 7,
+                        includeToday = false,
+                        includedPackages = store.getCustomIncludedPackages(),
+                        excludedPackages = store.getExcludedPackages(),
+                    )
+                    if (usageRes.error != null) {
+                        store.setLastExportSummary("Drive usage sync failed: ${usageRes.error}")
+                        shouldRetry = true
+                    } else {
+                        store.setLastExportSummary(
+                            "Drive: ${usageRes.filesWritten} day(s), ${usageRes.totalMinutes}m (${usageRes.exportedAtIso.take(16).replace('T', ' ')} UTC)"
+                        )
+                    }
+
+                    if (ScreenshotSyncer.hasMediaPermission(applicationContext)) {
+                        val shotRes = DriveUploader.uploadRecentScreenshots(
+                            context = applicationContext,
+                            accessToken = auth.accessToken,
+                            store = store,
+                            daysBack = 14,
+                        )
+                        if (shotRes.error != null) {
+                            store.setLastScreenshotSummary("Drive screenshot sync failed: ${shotRes.error}")
+                            shouldRetry = true
+                        } else {
+                            store.setLastScreenshotSummary(
+                                "Drive: ${shotRes.copiedCount} new screenshot(s) (${shotRes.matchedTotal} matched, ${shotRes.syncedAtIso.take(16).replace('T', ' ')} UTC)"
+                            )
+                        }
+                    }
+                }
+                is DriveAuthResult.NeedsConsent -> {
+                    store.setLastExportSummary("Google Drive needs re-authorization in app")
+                }
+                is DriveAuthResult.Error -> {
+                    store.setLastExportSummary("Drive auth error: ${auth.message}")
+                    shouldRetry = true
+                }
+            }
+        }
+
+        // Also support optional local folder exports if configured.
         store.getExportTreeUri()?.let { treeUri ->
             val result = UsageExporter.exportRecentDays(
                 context = applicationContext,
@@ -32,13 +85,9 @@ class DailyExportWorker(
                 includedPackages = store.getCustomIncludedPackages(),
                 excludedPackages = store.getExcludedPackages(),
             )
-            if (result.error != null) {
-                store.setLastExportSummary("Auto-export failed: ${result.error}")
+            if (result.error != null && !store.isDriveConnected()) {
+                store.setLastExportSummary("Local export failed: ${result.error}")
                 shouldRetry = true
-            } else {
-                store.setLastExportSummary(
-                    "Auto-exported ${result.filesWritten} day(s), ${result.totalMinutes}m total (${result.exportedAtIso.take(16).replace('T', ' ')} UTC)"
-                )
             }
         }
 
@@ -49,13 +98,9 @@ class DailyExportWorker(
                 store = store,
                 daysBack = 14,
             )
-            if (shotResult.error != null) {
-                store.setLastScreenshotSummary("Auto-sync failed: ${shotResult.error}")
+            if (shotResult.error != null && !store.isDriveConnected()) {
+                store.setLastScreenshotSummary("Local screenshot sync failed: ${shotResult.error}")
                 shouldRetry = true
-            } else {
-                store.setLastScreenshotSummary(
-                    "Auto-synced ${shotResult.copiedCount} new screenshot(s) (${shotResult.matchedTotal} matched, ${shotResult.syncedAtIso.take(16).replace('T', ' ')} UTC)"
-                )
             }
         }
 
@@ -73,8 +118,13 @@ class DailyExportWorker(
             }
             val initialDelayMinutes = Duration.between(now, nextRun).toMinutes().coerceAtLeast(1)
 
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+
             val request = PeriodicWorkRequestBuilder<DailyExportWorker>(24, TimeUnit.HOURS)
                 .setInitialDelay(initialDelayMinutes, TimeUnit.MINUTES)
+                .setConstraints(constraints)
                 .build()
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
