@@ -82,7 +82,8 @@ object DriveUploader {
                 daysWithPlaytime++
                 totalMinutes += export.games.sumOf { it.minutes }
 
-                val fileName = "usage-${export.date}.json"
+                val suffix = export.deviceId.takeIf { it.isNotBlank() }?.let { "-$it" }.orEmpty()
+                val fileName = "usage-${export.date}$suffix.json"
                 val bytes = (json.encodeToString(export) + "\n").toByteArray(Charsets.UTF_8)
                 uploadFile(accessToken, folderId, fileName, "application/json", bytes, overwrite = true)
                 filesWritten++

@@ -60,7 +60,8 @@ object UsageExporter {
             daysWithPlaytime++
             totalMinutes += export.games.sumOf { it.minutes }
 
-            val fileName = "usage-${export.date}.json"
+            val suffix = export.deviceId.takeIf { it.isNotBlank() }?.let { "-$it" }.orEmpty()
+            val fileName = "usage-${export.date}$suffix.json"
             val existing = rootDir.findFile(fileName)
             val target = existing ?: rootDir.createFile("application/json", fileName)
                 ?: return ExportResult(

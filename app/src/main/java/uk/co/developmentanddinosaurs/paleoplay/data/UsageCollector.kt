@@ -27,6 +27,12 @@ data class UsageEventSample(
 object UsageCollector {
     private const val MIN_FOREGROUND_MS = 30_000L
 
+    fun deviceSlug(): String {
+        val raw = Build.MODEL.orEmpty().lowercase()
+        val slug = raw.replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        return slug.ifEmpty { "android" }
+    }
+
     fun hasUsageAccessPermission(context: Context): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -156,6 +162,7 @@ object UsageCollector {
         return DailyUsageExport(
             schemaVersion = 1,
             date = date.toString(),
+            deviceId = deviceSlug(),
             timezone = zone.id,
             exportedAt = Instant.ofEpochMilli(nowMs).toString(),
             games = games,

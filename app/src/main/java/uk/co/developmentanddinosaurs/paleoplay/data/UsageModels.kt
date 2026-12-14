@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 data class DailyUsageExport(
     val schemaVersion: Int = 1,
     val date: String,
+    val deviceId: String = "",
     val timezone: String,
     val exportedAt: String,
     val games: List<GameUsageEntry>,
