@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
@@ -52,10 +53,13 @@ import com.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
 fun PaleoplayScreen(
     state: MainUiState,
     onRequestUsageAccess: () -> Unit,
-    onPickFolder: () -> Unit,
+    onRequestMediaAccess: () -> Unit,
+    onPickUsageFolder: () -> Unit,
+    onPickScreenshotsFolder: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
     onToggleIncludeToday: (Boolean) -> Unit,
-    onExportNow: () -> Unit,
+    onExportUsageNow: () -> Unit,
+    onSyncScreenshotsNow: () -> Unit,
     onRefresh: () -> Unit,
     onOpenAppFilter: () -> Unit,
     onToggleAppTracked: (InstalledAppInfo, Boolean) -> Unit,
@@ -89,11 +93,11 @@ fun PaleoplayScreen(
         ) {
             item {
                 SetupCard(
-                    hasUsageAccess = state.hasUsageAccess,
-                    exportFolderName = state.exportFolderName,
-                    autoExportEnabled = state.autoExportEnabled,
+                    state = state,
                     onRequestUsageAccess = onRequestUsageAccess,
-                    onPickFolder = onPickFolder,
+                    onRequestMediaAccess = onRequestMediaAccess,
+                    onPickUsageFolder = onPickUsageFolder,
+                    onPickScreenshotsFolder = onPickScreenshotsFolder,
                     onToggleAutoExport = onToggleAutoExport,
                 )
             }
@@ -102,7 +106,8 @@ fun PaleoplayScreen(
                 ExportCard(
                     state = state,
                     onToggleIncludeToday = onToggleIncludeToday,
-                    onExportNow = onExportNow,
+                    onExportUsageNow = onExportUsageNow,
+                    onSyncScreenshotsNow = onSyncScreenshotsNow,
                 )
             }
 
@@ -132,11 +137,11 @@ fun PaleoplayScreen(
 
 @Composable
 private fun SetupCard(
-    hasUsageAccess: Boolean,
-    exportFolderName: String?,
-    autoExportEnabled: Boolean,
+    state: MainUiState,
     onRequestUsageAccess: () -> Unit,
-    onPickFolder: () -> Unit,
+    onRequestMediaAccess: () -> Unit,
+    onPickUsageFolder: () -> Unit,
+    onPickScreenshotsFolder: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -146,69 +151,39 @@ private fun SetupCard(
         ) {
             Text("Setup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        imageVector = if (hasUsageAccess) Icons.Default.CheckCircle else Icons.Default.Warning,
-                        contentDescription = null,
-                        tint = if (hasUsageAccess) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    )
-                    Column {
-                        Text("Usage Access", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (hasUsageAccess) "Granted" else "Required to read game playtime",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (!hasUsageAccess) {
-                    OutlinedButton(onClick = onRequestUsageAccess) {
-                        Text("Grant")
-                    }
-                }
-            }
+            PermissionRow(
+                title = "Usage Access",
+                subtitle = if (state.hasUsageAccess) "Granted" else "Required to read game playtime",
+                granted = state.hasUsageAccess,
+                onGrant = onRequestUsageAccess,
+            )
 
             HorizontalDivider()
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Folder,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Column {
-                        Text("Export Folder", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            exportFolderName ?: "Not selected",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                OutlinedButton(onClick = onPickFolder) {
-                    Text(if (exportFolderName == null) "Choose" else "Change")
-                }
-            }
+            FolderRow(
+                icon = Icons.Default.Folder,
+                title = "Usage Export Folder",
+                folderName = state.exportFolderName,
+                onPick = onPickUsageFolder,
+            )
+
+            HorizontalDivider()
+
+            PermissionRow(
+                title = "Photos Access",
+                subtitle = if (state.hasMediaAccess) "Granted" else "Required to filter game screenshots",
+                granted = state.hasMediaAccess,
+                onGrant = onRequestMediaAccess,
+            )
+
+            HorizontalDivider()
+
+            FolderRow(
+                icon = Icons.Default.PhotoLibrary,
+                title = "Screenshots Folder",
+                folderName = state.screenshotsFolderName,
+                onPick = onPickScreenshotsFolder,
+            )
 
             HorizontalDivider()
 
@@ -218,15 +193,93 @@ private fun SetupCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Nightly Auto-Export", style = MaterialTheme.typography.bodyLarge)
+                    Text("Nightly Auto-Sync", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Exports last 7 completed days around 01:00",
+                        "Exports usage & copies game screenshots around 01:00",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = autoExportEnabled, onCheckedChange = onToggleAutoExport)
+                Switch(checked = state.autoExportEnabled, onCheckedChange = onToggleAutoExport)
             }
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    onGrant: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(
+                imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.Warning,
+                contentDescription = null,
+                tint = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+            Column {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (!granted) {
+            OutlinedButton(onClick = onGrant) {
+                Text("Grant")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    folderName: String?,
+    onPick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Column {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    folderName ?: "Not selected",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        OutlinedButton(onClick = onPick) {
+            Text(if (folderName == null) "Choose" else "Change")
         }
     }
 }
@@ -235,36 +288,54 @@ private fun SetupCard(
 private fun ExportCard(
     state: MainUiState,
     onToggleIncludeToday: (Boolean) -> Unit,
-    onExportNow: () -> Unit,
+    onExportUsageNow: () -> Unit,
+    onSyncScreenshotsNow: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Export", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Sync Now", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = state.includeToday, onCheckedChange = onToggleIncludeToday)
-                Text("Include today (partial day)", style = MaterialTheme.typography.bodyMedium)
+                Text("Include today in usage export (partial day)", style = MaterialTheme.typography.bodyMedium)
             }
 
             Button(
-                onClick = onExportNow,
+                onClick = onExportUsageNow,
                 enabled = state.hasUsageAccess && state.exportFolderName != null && !state.isExporting,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.isExporting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                    )
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Export Last 7 Days Now")
+                    Text("Export Playtime (Last 7 Days)")
                 }
             }
 
             state.lastExportSummary?.let { summary ->
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            OutlinedButton(
+                onClick = onSyncScreenshotsNow,
+                enabled = state.hasMediaAccess && state.screenshotsFolderName != null && !state.isSyncingScreenshots,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (state.isSyncingScreenshots) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text("Copy Game Screenshots (Last 14 Days)")
+                }
+            }
+
+            state.lastScreenshotSummary?.let { summary ->
                 Text(
                     summary,
                     style = MaterialTheme.typography.bodySmall,

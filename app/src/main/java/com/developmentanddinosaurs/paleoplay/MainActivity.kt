@@ -18,16 +18,27 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import com.developmentanddinosaurs.paleoplay.ui.MainViewModel
 import com.developmentanddinosaurs.paleoplay.ui.PaleoplayScreen
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
-    private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    private val usageFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            viewModel.onFolderSelected(uri)
+            viewModel.onUsageFolderSelected(uri)
         }
+    }
+
+    private val screenshotsFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            viewModel.onScreenshotsFolderSelected(uri)
+        }
+    }
+
+    private val mediaPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        viewModel.refresh()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,10 +62,15 @@ class MainActivity : ComponentActivity() {
                     onRequestUsageAccess = {
                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                     },
-                    onPickFolder = { folderPicker.launch(null) },
+                    onRequestMediaAccess = {
+                        mediaPermissionLauncher.launch(ScreenshotSyncer.requiredPermission())
+                    },
+                    onPickUsageFolder = { usageFolderPicker.launch(null) },
+                    onPickScreenshotsFolder = { screenshotsFolderPicker.launch(null) },
                     onToggleAutoExport = viewModel::setAutoExport,
                     onToggleIncludeToday = viewModel::setIncludeToday,
-                    onExportNow = viewModel::exportNow,
+                    onExportUsageNow = viewModel::exportUsageNow,
+                    onSyncScreenshotsNow = viewModel::syncScreenshotsNow,
                     onRefresh = viewModel::refresh,
                     onOpenAppFilter = viewModel::loadInstalledApps,
                     onToggleAppTracked = viewModel::toggleAppTracked,

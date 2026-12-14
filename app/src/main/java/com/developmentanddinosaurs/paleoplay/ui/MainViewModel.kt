@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.developmentanddinosaurs.paleoplay.data.GameUsageEntry
 import com.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
 import com.developmentanddinosaurs.paleoplay.data.PreferencesStore
+import com.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import com.developmentanddinosaurs.paleoplay.data.UsageCollector
 import com.developmentanddinosaurs.paleoplay.data.UsageExporter
 import com.developmentanddinosaurs.paleoplay.worker.DailyExportWorker
@@ -22,12 +23,15 @@ import java.time.LocalDate
 
 data class MainUiState(
     val hasUsageAccess: Boolean = false,
+    val hasMediaAccess: Boolean = false,
     val exportFolderName: String? = null,
+    val screenshotsFolderName: String? = null,
     val autoExportEnabled: Boolean = true,
     val includeToday: Boolean = false,
     val isExporting: Boolean = false,
+    val isSyncingScreenshots: Boolean = false,
     val lastExportSummary: String? = null,
-    val statusMessage: String? = null,
+    val lastScreenshotSummary: String? = null,
     val todayGames: List<GameUsageEntry> = emptyList(),
     val yesterdayGames: List<GameUsageEntry> = emptyList(),
     val installedApps: List<InstalledAppInfo> = emptyList(),
@@ -47,17 +51,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refresh() {
         val ctx = getApplication<Application>()
         val hasAccess = UsageCollector.hasUsageAccessPermission(ctx)
+        val hasMedia = ScreenshotSyncer.hasMediaPermission(ctx)
         val treeUri = store.getExportTreeUri()
         val folderName = treeUri?.let { DocumentFile.fromTreeUri(ctx, it)?.name ?: it.lastPathSegment }
+        val shotsUri = store.getScreenshotsTreeUri()
+        val shotsFolderName = shotsUri?.let { DocumentFile.fromTreeUri(ctx, it)?.name ?: it.lastPathSegment }
         val customIncluded = store.getCustomIncludedPackages()
         val excluded = store.getExcludedPackages()
 
         _uiState.update {
             it.copy(
                 hasUsageAccess = hasAccess,
+                hasMediaAccess = hasMedia,
                 exportFolderName = folderName,
+                screenshotsFolderName = shotsFolderName,
                 autoExportEnabled = store.isAutoExportEnabled(),
                 lastExportSummary = store.getLastExportSummary(),
+                lastScreenshotSummary = store.getLastScreenshotSummary(),
                 customIncluded = customIncluded,
                 excluded = excluded,
             )
@@ -101,13 +111,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onFolderSelected(uri: Uri) {
+    fun onUsageFolderSelected(uri: Uri) {
         val ctx = getApplication<Application>()
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        runCatching {
-            ctx.contentResolver.takePersistableUriPermission(uri, flags)
-        }
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, flags) }
         store.setExportTreeUri(uri)
+        if (store.isAutoExportEnabled()) {
+            DailyExportWorker.schedule(ctx)
+        }
+        refresh()
+    }
+
+    fun onScreenshotsFolderSelected(uri: Uri) {
+        val ctx = getApplication<Application>()
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, flags) }
+        store.setScreenshotsTreeUri(uri)
         if (store.isAutoExportEnabled()) {
             DailyExportWorker.schedule(ctx)
         }
@@ -117,7 +136,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoExport(enabled: Boolean) {
         val ctx = getApplication<Application>()
         store.setAutoExportEnabled(enabled)
-        if (enabled && store.getExportTreeUri() != null) {
+        if (enabled && (store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
             DailyExportWorker.schedule(ctx)
         } else {
             DailyExportWorker.cancel(ctx)
@@ -149,15 +168,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportNow() {
+    fun exportUsageNow() {
         val ctx = getApplication<Application>()
-        val treeUri = store.getExportTreeUri()
-        if (treeUri == null) {
-            _uiState.update { it.copy(statusMessage = "Pick an export folder first.") }
-            return
-        }
+        val treeUri = store.getExportTreeUri() ?: return
 
-        _uiState.update { it.copy(isExporting = true, statusMessage = null) }
+        _uiState.update { it.copy(isExporting = true) }
         viewModelScope.launch(Dispatchers.IO) {
             val result = UsageExporter.exportRecentDays(
                 context = ctx,
@@ -168,7 +183,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 excludedPackages = store.getExcludedPackages(),
             )
             val summary = if (result.error != null) {
-                "Export failed: ${result.error}"
+                "Usage export failed: ${result.error}"
             } else {
                 "Exported ${result.filesWritten} day(s), ${result.totalMinutes}m total (${result.exportedAtIso.take(16).replace('T', ' ')} UTC)"
             }
@@ -177,7 +192,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     isExporting = false,
                     lastExportSummary = summary,
-                    statusMessage = summary,
+                )
+            }
+        }
+    }
+
+    fun syncScreenshotsNow() {
+        val ctx = getApplication<Application>()
+        val shotsUri = store.getScreenshotsTreeUri() ?: return
+
+        _uiState.update { it.copy(isSyncingScreenshots = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = ScreenshotSyncer.syncGameScreenshots(
+                context = ctx,
+                destTreeUri = shotsUri,
+                store = store,
+                daysBack = 14,
+            )
+            val summary = if (result.error != null) {
+                "Screenshot sync failed: ${result.error}"
+            } else {
+                "Copied ${result.copiedCount} new screenshot(s) (${result.matchedTotal} matched in last 14d, ${result.syncedAtIso.take(16).replace('T', ' ')} UTC)"
+            }
+            store.setLastScreenshotSummary(summary)
+            _uiState.update {
+                it.copy(
+                    isSyncingScreenshots = false,
+                    lastScreenshotSummary = summary,
                 )
             }
         }

@@ -15,6 +15,29 @@ class PreferencesStore(context: Context) {
         }.apply()
     }
 
+    fun getScreenshotsTreeUri(): Uri? =
+        prefs.getString(KEY_SCREENSHOTS_URI, null)?.let { Uri.parse(it) }
+
+    fun setScreenshotsTreeUri(uri: Uri?) {
+        prefs.edit().apply {
+            if (uri == null) remove(KEY_SCREENSHOTS_URI) else putString(KEY_SCREENSHOTS_URI, uri.toString())
+        }.apply()
+    }
+
+    fun getCopiedScreenshots(): Set<String> =
+        prefs.getStringSet(KEY_COPIED_SCREENSHOTS, emptySet())?.toSet() ?: emptySet()
+
+    fun setCopiedScreenshots(names: Set<String>) {
+        prefs.edit().putStringSet(KEY_COPIED_SCREENSHOTS, names.toSet()).apply()
+    }
+
+    fun getLastScreenshotSummary(): String? =
+        prefs.getString(KEY_LAST_SCREENSHOT_SUMMARY, null)
+
+    fun setLastScreenshotSummary(summary: String) {
+        prefs.edit().putString(KEY_LAST_SCREENSHOT_SUMMARY, summary).apply()
+    }
+
     fun getCustomIncludedPackages(): Set<String> =
         prefs.getStringSet(KEY_INCLUDED_PACKAGES, emptySet())?.toSet() ?: emptySet()
 
@@ -46,6 +69,9 @@ class PreferencesStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "paleoplay_prefs"
         private const val KEY_EXPORT_URI = "export_tree_uri"
+        private const val KEY_SCREENSHOTS_URI = "screenshots_tree_uri"
+        private const val KEY_COPIED_SCREENSHOTS = "copied_screenshots"
+        private const val KEY_LAST_SCREENSHOT_SUMMARY = "last_screenshot_summary"
         private const val KEY_INCLUDED_PACKAGES = "custom_included_packages"
         private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
         private const val KEY_AUTO_EXPORT = "auto_export_enabled"

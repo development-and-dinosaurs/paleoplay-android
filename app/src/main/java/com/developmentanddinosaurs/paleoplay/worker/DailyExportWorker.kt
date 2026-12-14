@@ -7,6 +7,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.developmentanddinosaurs.paleoplay.data.PreferencesStore
+import com.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import com.developmentanddinosaurs.paleoplay.data.UsageExporter
 import java.time.Duration
 import java.time.LocalDateTime
@@ -20,26 +21,45 @@ class DailyExportWorker(
 
     override suspend fun doWork(): Result {
         val store = PreferencesStore(applicationContext)
-        val treeUri = store.getExportTreeUri() ?: return Result.success()
+        var shouldRetry = false
 
-        val result = UsageExporter.exportRecentDays(
-            context = applicationContext,
-            treeUri = treeUri,
-            daysBack = 7,
-            includeToday = false,
-            includedPackages = store.getCustomIncludedPackages(),
-            excludedPackages = store.getExcludedPackages(),
-        )
-
-        if (result.error != null) {
-            store.setLastExportSummary("Auto-export failed: ${result.error}")
-            return Result.retry()
+        store.getExportTreeUri()?.let { treeUri ->
+            val result = UsageExporter.exportRecentDays(
+                context = applicationContext,
+                treeUri = treeUri,
+                daysBack = 7,
+                includeToday = false,
+                includedPackages = store.getCustomIncludedPackages(),
+                excludedPackages = store.getExcludedPackages(),
+            )
+            if (result.error != null) {
+                store.setLastExportSummary("Auto-export failed: ${result.error}")
+                shouldRetry = true
+            } else {
+                store.setLastExportSummary(
+                    "Auto-exported ${result.filesWritten} day(s), ${result.totalMinutes}m total (${result.exportedAtIso.take(16).replace('T', ' ')} UTC)"
+                )
+            }
         }
 
-        store.setLastExportSummary(
-            "Auto-exported ${result.filesWritten} day(s), ${result.totalMinutes}m total (${result.exportedAtIso.take(16).replace('T', ' ')} UTC)"
-        )
-        return Result.success()
+        store.getScreenshotsTreeUri()?.let { shotsUri ->
+            val shotResult = ScreenshotSyncer.syncGameScreenshots(
+                context = applicationContext,
+                destTreeUri = shotsUri,
+                store = store,
+                daysBack = 14,
+            )
+            if (shotResult.error != null) {
+                store.setLastScreenshotSummary("Auto-sync failed: ${shotResult.error}")
+                shouldRetry = true
+            } else {
+                store.setLastScreenshotSummary(
+                    "Auto-synced ${shotResult.copiedCount} new screenshot(s) (${shotResult.matchedTotal} matched, ${shotResult.syncedAtIso.take(16).replace('T', ' ')} UTC)"
+                )
+            }
+        }
+
+        return if (shouldRetry) Result.retry() else Result.success()
     }
 
     companion object {

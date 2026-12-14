@@ -4,8 +4,9 @@ Companion Android app for [Paleoplay](https://github.com/development-and-dinosau
 
 ## What it does
 - Reads exact per-day foreground playtime using Android `UsageStatsManager.queryEvents()` — works for **all** Android games, including ones not integrated with Google Play Games and sideloaded APKs.
+- Automatically filters `Pictures/Screenshots` for screenshots matching your tracked games and copies only those to a dedicated folder (zero risk of syncing private non-game screenshots).
 - Automatically tracks apps marked `CATEGORY_GAME`, with a built-in **Tracked Apps** picker to include uncategorized games or exclude non-games.
-- Runs a nightly `WorkManager` job (~01:00 local time) that writes `usage-YYYY-MM-DD.json` files for the last 7 completed days to a folder you choose.
+- Runs a nightly `WorkManager` job (~01:00 local time) that exports `usage-YYYY-MM-DD.json` files (last 7 completed days) and copies new game screenshots (last 14 days).
 - Zero accounts, zero credentials, zero network permissions.
 
 ## Export format (`usage-YYYY-MM-DD.json`)
