@@ -111,7 +111,28 @@ object UsageCollector {
             }
         }
 
-        val durationsByPkg = computeForegroundDurations(samples, windowStartMs, effectiveEndMs)
+        var durationsByPkg = computeForegroundDurations(samples, windowStartMs, effectiveEndMs)
+        // Android purges raw UsageEvents after ~7-10 days. When no raw events
+        // exist for an older date, fall back to INTERVAL_DAILY aggregate buckets
+        // (typically retained for ~30 days).
+        if (samples.isEmpty() && effectiveEndMs > windowStartMs) {
+            val dailyStats = usm.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                windowStartMs,
+                effectiveEndMs,
+            ).orEmpty()
+            val fallback = mutableMapOf<String, Long>()
+            for (stat in dailyStats) {
+                val pkg = stat.packageName ?: continue
+                val fgMs = stat.totalTimeInForeground
+                if (fgMs <= 0L) continue
+                val bucketMid = (stat.firstTimeStamp + stat.lastTimeStamp) / 2L
+                if (bucketMid in windowStartMs until windowEndMs) {
+                    fallback[pkg] = (fallback[pkg] ?: 0L) + fgMs
+                }
+            }
+            durationsByPkg = fallback
+        }
         val pm = context.packageManager
 
         val games = durationsByPkg.entries

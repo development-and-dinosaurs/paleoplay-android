@@ -311,7 +311,7 @@ private fun ExportCard(
                 if (state.isExporting) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Export Playtime (Last 7 Days)")
+                    Text("Export Playtime (Last 30 Days)")
                 }
             }
 

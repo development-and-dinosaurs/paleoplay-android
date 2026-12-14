@@ -168,7 +168,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportUsageNow() {
+    fun exportUsageNow(daysBack: Int = 30) {
         val ctx = getApplication<Application>()
         val treeUri = store.getExportTreeUri() ?: return
 
@@ -177,7 +177,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = UsageExporter.exportRecentDays(
                 context = ctx,
                 treeUri = treeUri,
-                daysBack = 7,
+                daysBack = daysBack,
                 includeToday = _uiState.value.includeToday,
                 includedPackages = store.getCustomIncludedPackages(),
                 excludedPackages = store.getExcludedPackages(),

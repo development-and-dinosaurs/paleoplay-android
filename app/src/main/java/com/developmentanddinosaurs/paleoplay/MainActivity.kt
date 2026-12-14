@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
                     onPickScreenshotsFolder = { screenshotsFolderPicker.launch(null) },
                     onToggleAutoExport = viewModel::setAutoExport,
                     onToggleIncludeToday = viewModel::setIncludeToday,
-                    onExportUsageNow = viewModel::exportUsageNow,
+                    onExportUsageNow = { viewModel.exportUsageNow() },
                     onSyncScreenshotsNow = viewModel::syncScreenshotsNow,
                     onRefresh = viewModel::refresh,
                     onOpenAppFilter = viewModel::loadInstalledApps,
