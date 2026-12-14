@@ -1,0 +1,219 @@
+package com.developmentanddinosaurs.paleoplay.data
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Process
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+enum class ForegroundEventType {
+    RESUMED,
+    PAUSED,
+}
+
+data class UsageEventSample(
+    val packageName: String,
+    val timestampMs: Long,
+    val type: ForegroundEventType,
+)
+
+object UsageCollector {
+    private const val MIN_FOREGROUND_MS = 30_000L
+
+    fun hasUsageAccessPermission(context: Context): Boolean {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    fun isDetectedGame(appInfo: ApplicationInfo): Boolean {
+        if (appInfo.category == ApplicationInfo.CATEGORY_GAME) return true
+        @Suppress("DEPRECATION")
+        return (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+    }
+
+    fun listInstalledApps(context: Context): List<InstalledAppInfo> {
+        val pm = context.packageManager
+        val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getInstalledApplications(0)
+        }
+        return apps
+            .filter { it.packageName != context.packageName }
+            .filter { pm.getLaunchIntentForPackage(it.packageName) != null || isDetectedGame(it) }
+            .map { info ->
+                InstalledAppInfo(
+                    packageName = info.packageName,
+                    appName = pm.getApplicationLabel(info)?.toString()?.trim().orEmpty()
+                        .ifEmpty { info.packageName },
+                    isDetectedGame = isDetectedGame(info),
+                )
+            }
+            .sortedWith(compareByDescending<InstalledAppInfo> { it.isDetectedGame }.thenBy { it.appName.lowercase() })
+    }
+
+    fun collectForDate(
+        context: Context,
+        date: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+        includedPackages: Set<String> = emptySet(),
+        excludedPackages: Set<String> = emptySet(),
+        nowMs: Long = System.currentTimeMillis(),
+    ): DailyUsageExport {
+        val windowStartMs = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val windowEndMs = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val effectiveEndMs = minOf(windowEndMs, nowMs)
+
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val samples = mutableListOf<UsageEventSample>()
+        if (effectiveEndMs > windowStartMs) {
+            val usageEvents = usm.queryEvents(windowStartMs, effectiveEndMs)
+            val event = UsageEvents.Event()
+            while (usageEvents.hasNextEvent()) {
+                usageEvents.getNextEvent(event)
+                val pkg = event.packageName ?: continue
+                val mappedType = when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundEventType.RESUMED
+                    UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.ACTIVITY_STOPPED,
+                    -> ForegroundEventType.PAUSED
+                    else -> null
+                } ?: continue
+                samples.add(
+                    UsageEventSample(
+                        packageName = pkg,
+                        timestampMs = event.timeStamp,
+                        type = mappedType,
+                    )
+                )
+            }
+        }
+
+        val durationsByPkg = computeForegroundDurations(samples, windowStartMs, effectiveEndMs)
+        val pm = context.packageManager
+
+        val games = durationsByPkg.entries
+            .filter { (pkg, ms) ->
+                ms >= MIN_FOREGROUND_MS &&
+                    pkg != context.packageName &&
+                    pkg !in excludedPackages &&
+                    isTrackedPackage(pm, pkg, includedPackages)
+            }
+            .map { (pkg, ms) ->
+                val minutes = (ms / 60_000.0).roundToInt().coerceAtLeast(1)
+                GameUsageEntry(
+                    packageName = pkg,
+                    appName = resolveAppName(pm, pkg),
+                    minutes = minutes,
+                    foregroundMs = ms,
+                )
+            }
+            .sortedWith(compareByDescending<GameUsageEntry> { it.foregroundMs }.thenBy { it.packageName })
+
+        return DailyUsageExport(
+            schemaVersion = 1,
+            date = date.toString(),
+            timezone = zone.id,
+            exportedAt = Instant.ofEpochMilli(nowMs).toString(),
+            games = games,
+        )
+    }
+
+    private fun isTrackedPackage(
+        pm: PackageManager,
+        packageName: String,
+        includedPackages: Set<String>,
+    ): Boolean {
+        if (packageName in includedPackages) return true
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            isDetectedGame(info)
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+    }
+
+    private fun resolveAppName(pm: PackageManager, packageName: String): String {
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            pm.getApplicationLabel(info)?.toString()?.trim().orEmpty().ifEmpty { packageName }
+        } catch (_: PackageManager.NameNotFoundException) {
+            packageName
+        }
+    }
+
+    /**
+     * Pure aggregation of foreground durations within [windowStartMs, windowEndMs].
+     */
+    internal fun computeForegroundDurations(
+        events: List<UsageEventSample>,
+        windowStartMs: Long,
+        windowEndMs: Long,
+    ): Map<String, Long> {
+        if (windowEndMs <= windowStartMs) return emptyMap()
+        val totals = mutableMapOf<String, Long>()
+        val activeStart = mutableMapOf<String, Long>()
+        val seenEvent = mutableSetOf<String>()
+
+        for (ev in events.sortedBy { it.timestampMs }) {
+            val ts = ev.timestampMs.coerceIn(windowStartMs, windowEndMs)
+            when (ev.type) {
+                ForegroundEventType.RESUMED -> {
+                    seenEvent.add(ev.packageName)
+                    if (ev.packageName !in activeStart) {
+                        activeStart[ev.packageName] = ts
+                    }
+                }
+                ForegroundEventType.PAUSED -> {
+                    val start = activeStart.remove(ev.packageName)
+                    if (start != null) {
+                        totals[ev.packageName] = (totals[ev.packageName] ?: 0L) + (ts - start)
+                    } else if (ev.packageName !in seenEvent) {
+                        // App was already in foreground across windowStartMs.
+                        totals[ev.packageName] = (totals[ev.packageName] ?: 0L) + (ts - windowStartMs)
+                    }
+                    seenEvent.add(ev.packageName)
+                }
+            }
+        }
+
+        // Close any apps still in foreground at windowEndMs.
+        for ((pkg, start) in activeStart) {
+            totals[pkg] = (totals[pkg] ?: 0L) + (windowEndMs - start)
+        }
+
+        return totals.filterValues { it > 0L }
+    }
+}
