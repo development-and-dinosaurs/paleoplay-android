@@ -54,6 +54,7 @@ fun PaleoplayScreen(
     state: MainUiState,
     onRequestUsageAccess: () -> Unit,
     onRequestMediaAccess: () -> Unit,
+    onRequestIgnoreBatteryOptimizations: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -96,6 +97,7 @@ fun PaleoplayScreen(
                     state = state,
                     onRequestUsageAccess = onRequestUsageAccess,
                     onRequestMediaAccess = onRequestMediaAccess,
+                    onRequestIgnoreBatteryOptimizations = onRequestIgnoreBatteryOptimizations,
                     onConnectDrive = onConnectDrive,
                     onDisconnectDrive = onDisconnectDrive,
                     onToggleAutoExport = onToggleAutoExport,
@@ -140,6 +142,7 @@ private fun SetupCard(
     state: MainUiState,
     onRequestUsageAccess: () -> Unit,
     onRequestMediaAccess: () -> Unit,
+    onRequestIgnoreBatteryOptimizations: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -204,6 +207,20 @@ private fun SetupCard(
 
             HorizontalDivider()
 
+            PermissionRow(
+                title = "Background Battery",
+                subtitle = if (state.isIgnoringBatteryOptimizations) {
+                    "Unrestricted"
+                } else {
+                    "Recommended so nightly sync isn't delayed by Doze"
+                },
+                granted = state.isIgnoringBatteryOptimizations,
+                actionLabel = "Allow",
+                onGrant = onRequestIgnoreBatteryOptimizations,
+            )
+
+            HorizontalDivider()
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -212,10 +229,17 @@ private fun SetupCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Nightly Auto-Sync", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Uploads playtime & game screenshots around 01:00",
+                        state.nextScheduledSyncText ?: "Uploads playtime & game screenshots around 01:00",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    state.lastBackgroundSyncSummary?.let { lastBg ->
+                        Text(
+                            lastBg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Switch(checked = state.autoExportEnabled, onCheckedChange = onToggleAutoExport)
             }
@@ -228,6 +252,7 @@ private fun PermissionRow(
     title: String,
     subtitle: String,
     granted: Boolean,
+    actionLabel: String = "Grant",
     onGrant: () -> Unit,
 ) {
     Row(
@@ -256,7 +281,7 @@ private fun PermissionRow(
         }
         if (!granted) {
             OutlinedButton(onClick = onGrant) {
-                Text("Grant")
+                Text(actionLabel)
             }
         }
     }

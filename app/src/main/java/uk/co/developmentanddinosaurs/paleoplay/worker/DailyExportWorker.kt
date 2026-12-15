@@ -1,11 +1,13 @@
 package uk.co.developmentanddinosaurs.paleoplay.worker
 
 import android.content.Context
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuth
@@ -15,8 +17,12 @@ import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class DailyExportWorker(
@@ -27,6 +33,7 @@ class DailyExportWorker(
     override suspend fun doWork(): Result {
         val store = PreferencesStore(applicationContext)
         var shouldRetry = false
+        val summaryParts = mutableListOf<String>()
 
         if (store.isDriveConnected()) {
             when (val auth = DriveAuth.authorize(applicationContext)) {
@@ -41,11 +48,13 @@ class DailyExportWorker(
                     )
                     if (usageRes.error != null) {
                         store.setLastExportSummary("Drive usage sync failed: ${usageRes.error}")
+                        summaryParts.add("usage error")
                         shouldRetry = true
                     } else {
                         store.setLastExportSummary(
                             "Drive: ${usageRes.filesWritten} day(s), ${usageRes.totalMinutes}m (${usageRes.exportedAtIso.take(16).replace('T', ' ')} UTC)"
                         )
+                        summaryParts.add("${usageRes.filesWritten} day(s), ${usageRes.totalMinutes}m")
                     }
 
                     if (ScreenshotSyncer.hasMediaPermission(applicationContext)) {
@@ -57,19 +66,23 @@ class DailyExportWorker(
                         )
                         if (shotRes.error != null) {
                             store.setLastScreenshotSummary("Drive screenshot sync failed: ${shotRes.error}")
+                            summaryParts.add("screenshots error")
                             shouldRetry = true
                         } else {
                             store.setLastScreenshotSummary(
                                 "Drive: ${shotRes.copiedCount} new screenshot(s) (${shotRes.matchedTotal} matched, ${shotRes.syncedAtIso.take(16).replace('T', ' ')} UTC)"
                             )
+                            summaryParts.add("${shotRes.copiedCount} new screenshot(s)")
                         }
                     }
                 }
                 is DriveAuthResult.NeedsConsent -> {
                     store.setLastExportSummary("Google Drive needs re-authorization in app")
+                    summaryParts.add("Drive needs re-auth")
                 }
                 is DriveAuthResult.Error -> {
                     store.setLastExportSummary("Drive auth error: ${auth.message}")
+                    summaryParts.add("Drive auth error")
                     shouldRetry = true
                 }
             }
@@ -87,7 +100,10 @@ class DailyExportWorker(
             )
             if (result.error != null && !store.isDriveConnected()) {
                 store.setLastExportSummary("Local export failed: ${result.error}")
+                summaryParts.add("local usage error")
                 shouldRetry = true
+            } else if (!store.isDriveConnected()) {
+                summaryParts.add("${result.filesWritten} local day(s)")
             }
         }
 
@@ -100,17 +116,25 @@ class DailyExportWorker(
             )
             if (shotResult.error != null && !store.isDriveConnected()) {
                 store.setLastScreenshotSummary("Local screenshot sync failed: ${shotResult.error}")
+                summaryParts.add("local screenshots error")
                 shouldRetry = true
+            } else if (!store.isDriveConnected()) {
+                summaryParts.add("${shotResult.copiedCount} local screenshot(s)")
             }
         }
+
+        val finishedAt = LocalDateTime.now().format(DISPLAY_FORMATTER)
+        val details = if (summaryParts.isEmpty()) "nothing configured" else summaryParts.joinToString(" · ")
+        store.setLastBackgroundSyncSummary("Last nightly sync: $finishedAt ($details)")
 
         return if (shouldRetry) Result.retry() else Result.success()
     }
 
     companion object {
         private const val WORK_NAME = "paleoplay_daily_usage_export"
+        private val DISPLAY_FORMATTER = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.getDefault())
 
-        fun schedule(context: Context) {
+        fun schedule(context: Context, replaceExisting: Boolean = false) {
             val now = LocalDateTime.now()
             var nextRun = now.with(LocalTime.of(1, 0))
             if (!nextRun.isAfter(now)) {
@@ -125,13 +149,45 @@ class DailyExportWorker(
             val request = PeriodicWorkRequestBuilder<DailyExportWorker>(24, TimeUnit.HOURS)
                 .setInitialDelay(initialDelayMinutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
                 .build()
+
+            val policy = if (replaceExisting) {
+                ExistingPeriodicWorkPolicy.UPDATE
+            } else {
+                ExistingPeriodicWorkPolicy.KEEP
+            }
 
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
+                policy,
                 request,
             )
+        }
+
+        fun getScheduleStatus(context: Context): String? {
+            return runCatching {
+                val info = WorkManager.getInstance(context)
+                    .getWorkInfosForUniqueWork(WORK_NAME)
+                    .get()
+                    .firstOrNull() ?: return null
+                when (info.state) {
+                    WorkInfo.State.RUNNING -> "Syncing in background now…"
+                    WorkInfo.State.ENQUEUED -> {
+                        val nextMs = info.nextScheduleTimeMillis
+                        if (nextMs > 0L && nextMs < Long.MAX_VALUE) {
+                            val formatted = Instant.ofEpochMilli(nextMs)
+                                .atZone(ZoneId.systemDefault())
+                                .toLocalDateTime()
+                                .format(DISPLAY_FORMATTER)
+                            "Scheduled · next run around $formatted"
+                        } else {
+                            "Scheduled (~01:00 nightly)"
+                        }
+                    }
+                    else -> null
+                }
+            }.getOrNull()
         }
 
         fun cancel(context: Context) {

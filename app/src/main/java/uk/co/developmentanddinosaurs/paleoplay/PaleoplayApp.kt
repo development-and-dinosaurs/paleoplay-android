@@ -9,7 +9,7 @@ class PaleoplayApp : Application() {
         super.onCreate()
         val store = PreferencesStore(this)
         if (store.isAutoExportEnabled() && (store.isDriveConnected() || store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
-            DailyExportWorker.schedule(this)
+            DailyExportWorker.schedule(this, replaceExisting = false)
         }
     }
 }

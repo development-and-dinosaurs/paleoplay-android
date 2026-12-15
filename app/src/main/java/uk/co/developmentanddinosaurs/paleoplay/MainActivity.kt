@@ -1,6 +1,7 @@
 package uk.co.developmentanddinosaurs.paleoplay
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -60,6 +61,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestMediaAccess = {
                         mediaPermissionLauncher.launch(ScreenshotSyncer.requiredPermission())
+                    },
+                    onRequestIgnoreBatteryOptimizations = {
+                        val direct = Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName"),
+                        )
+                        runCatching { startActivity(direct) }.onFailure {
+                            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
                     },
                     onConnectDrive = { viewModel.connectGoogleDrive(launchConsent) },
                     onDisconnectDrive = viewModel::disconnectGoogleDrive,

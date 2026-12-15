@@ -1,9 +1,11 @@
 package uk.co.developmentanddinosaurs.paleoplay.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
+import android.os.PowerManager
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -28,11 +30,14 @@ import java.time.LocalDate
 data class MainUiState(
     val hasUsageAccess: Boolean = false,
     val hasMediaAccess: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = true,
     val driveConnected: Boolean = false,
     val driveStatusMessage: String? = null,
     val exportFolderName: String? = null,
     val screenshotsFolderName: String? = null,
     val autoExportEnabled: Boolean = true,
+    val nextScheduledSyncText: String? = null,
+    val lastBackgroundSyncSummary: String? = null,
     val includeToday: Boolean = false,
     val isExporting: Boolean = false,
     val isSyncingScreenshots: Boolean = false,
@@ -58,6 +63,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         val hasAccess = UsageCollector.hasUsageAccessPermission(ctx)
         val hasMedia = ScreenshotSyncer.hasMediaPermission(ctx)
+        val powerManager = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val ignoringBattery = powerManager?.isIgnoringBatteryOptimizations(ctx.packageName) ?: true
         val treeUri = store.getExportTreeUri()
         val folderName = treeUri?.let { DocumentFile.fromTreeUri(ctx, it)?.name ?: it.lastPathSegment }
         val shotsUri = store.getScreenshotsTreeUri()
@@ -69,10 +76,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 hasUsageAccess = hasAccess,
                 hasMediaAccess = hasMedia,
+                isIgnoringBatteryOptimizations = ignoringBattery,
                 driveConnected = store.isDriveConnected(),
                 exportFolderName = folderName,
                 screenshotsFolderName = shotsFolderName,
                 autoExportEnabled = store.isAutoExportEnabled(),
+                lastBackgroundSyncSummary = store.getLastBackgroundSyncSummary(),
                 lastExportSummary = store.getLastExportSummary(),
                 lastScreenshotSummary = store.getLastScreenshotSummary(),
                 customIncluded = customIncluded,
@@ -80,8 +89,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
+        refreshScheduleStatus()
+
         if (hasAccess) {
             refreshPreview(customIncluded, excluded)
+        }
+    }
+
+    private fun refreshScheduleStatus() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val status = if (store.isAutoExportEnabled()) {
+                DailyExportWorker.getScheduleStatus(ctx)
+            } else {
+                null
+            }
+            _uiState.update { it.copy(nextScheduledSyncText = status) }
         }
     }
 
@@ -116,7 +139,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (val res = DriveAuth.authorize(ctx)) {
                 is DriveAuthResult.Authorized -> {
                     store.setDriveConnected(true)
-                    if (store.isAutoExportEnabled()) DailyExportWorker.schedule(ctx)
+                    if (store.isAutoExportEnabled()) {
+                        DailyExportWorker.schedule(ctx, replaceExisting = false)
+                        refreshScheduleStatus()
+                    }
                     _uiState.update {
                         it.copy(driveConnected = true, driveStatusMessage = "Connected to Google Drive")
                     }
@@ -134,7 +160,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         when (val res = DriveAuth.extractTokenFromIntent(ctx, data)) {
             is DriveAuthResult.Authorized -> {
                 store.setDriveConnected(true)
-                if (store.isAutoExportEnabled()) DailyExportWorker.schedule(ctx)
+                if (store.isAutoExportEnabled()) {
+                    DailyExportWorker.schedule(ctx, replaceExisting = false)
+                    refreshScheduleStatus()
+                }
                 _uiState.update {
                     it.copy(driveConnected = true, driveStatusMessage = "Connected to Google Drive")
                 }
@@ -181,11 +210,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         store.setAutoExportEnabled(enabled)
         if (enabled && (store.isDriveConnected() || store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
-            DailyExportWorker.schedule(ctx)
+            DailyExportWorker.schedule(ctx, replaceExisting = true)
         } else {
             DailyExportWorker.cancel(ctx)
         }
         _uiState.update { it.copy(autoExportEnabled = enabled) }
+        refreshScheduleStatus()
     }
 
     fun setIncludeToday(include: Boolean) {

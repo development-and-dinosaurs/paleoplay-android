@@ -73,6 +73,13 @@ class PreferencesStore(context: Context) {
         prefs.edit().putString(KEY_LAST_EXPORT_SUMMARY, summary).apply()
     }
 
+    fun getLastBackgroundSyncSummary(): String? =
+        prefs.getString(KEY_LAST_BACKGROUND_SYNC_SUMMARY, null)
+
+    fun setLastBackgroundSyncSummary(summary: String) {
+        prefs.edit().putString(KEY_LAST_BACKGROUND_SYNC_SUMMARY, summary).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "paleoplay_prefs"
         private const val KEY_DRIVE_CONNECTED = "drive_connected"
@@ -84,5 +91,6 @@ class PreferencesStore(context: Context) {
         private const val KEY_EXCLUDED_PACKAGES = "excluded_packages"
         private const val KEY_AUTO_EXPORT = "auto_export_enabled"
         private const val KEY_LAST_EXPORT_SUMMARY = "last_export_summary"
+        private const val KEY_LAST_BACKGROUND_SYNC_SUMMARY = "last_background_sync_summary"
     }
 }
