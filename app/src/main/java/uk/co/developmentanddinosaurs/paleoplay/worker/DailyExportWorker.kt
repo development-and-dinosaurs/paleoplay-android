@@ -74,6 +74,9 @@ class DailyExportWorker(
                             )
                             summaryParts.add("${shotRes.copiedCount} new screenshot(s)")
                         }
+                    } else {
+                        store.setLastScreenshotSummary("Screenshot sync skipped: Photos permission not granted")
+                        summaryParts.add("screenshots skipped (no Photos permission)")
                     }
                 }
                 is DriveAuthResult.NeedsConsent -> {
