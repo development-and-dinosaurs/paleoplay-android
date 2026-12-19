@@ -43,6 +43,12 @@ object DriveUploader {
 
     enum class UploadStatus { UPLOADED, UPDATED, SKIPPED }
 
+    // "Sync now" and the nightly worker run in the same process. uploadFile
+    // checks for an existing file and then creates one, so two overlapping
+    // syncs would both create it and leave duplicates in Drive. Run one Drive
+    // sync at a time; the second then sees the first one's files and skips.
+    private val syncLock = Any()
+
     fun uploadRecentUsage(
         context: Context,
         accessToken: String,
@@ -59,37 +65,39 @@ object DriveUploader {
         }
 
         return try {
-            val folderId = ensureFolder(accessToken, folderName)
-            val today = LocalDate.now(zone)
-            val dates = buildList {
-                for (offset in daysBack downTo 1) add(today.minusDays(offset.toLong()))
-                if (includeToday) add(today)
+            synchronized(syncLock) {
+                val folderId = ensureFolder(accessToken, folderName)
+                val today = LocalDate.now(zone)
+                val dates = buildList {
+                    for (offset in daysBack downTo 1) add(today.minusDays(offset.toLong()))
+                    if (includeToday) add(today)
+                }
+
+                var filesWritten = 0
+                var daysWithPlaytime = 0
+                var totalMinutes = 0
+
+                for (date in dates) {
+                    val export = UsageCollector.collectForDate(
+                        context = context,
+                        date = date,
+                        zone = zone,
+                        includedPackages = includedPackages,
+                        excludedPackages = excludedPackages,
+                    )
+                    if (export.games.isEmpty()) continue
+                    daysWithPlaytime++
+                    totalMinutes += export.games.sumOf { it.minutes }
+
+                    val suffix = export.deviceId.takeIf { it.isNotBlank() }?.let { "-$it" }.orEmpty()
+                    val fileName = "usage-${export.date}$suffix.json"
+                    val bytes = (json.encodeToString(export) + "\n").toByteArray(Charsets.UTF_8)
+                    uploadFile(accessToken, folderId, fileName, "application/json", bytes, overwrite = true)
+                    filesWritten++
+                }
+
+                ExportResult(filesWritten, daysWithPlaytime, totalMinutes, nowIso)
             }
-
-            var filesWritten = 0
-            var daysWithPlaytime = 0
-            var totalMinutes = 0
-
-            for (date in dates) {
-                val export = UsageCollector.collectForDate(
-                    context = context,
-                    date = date,
-                    zone = zone,
-                    includedPackages = includedPackages,
-                    excludedPackages = excludedPackages,
-                )
-                if (export.games.isEmpty()) continue
-                daysWithPlaytime++
-                totalMinutes += export.games.sumOf { it.minutes }
-
-                val suffix = export.deviceId.takeIf { it.isNotBlank() }?.let { "-$it" }.orEmpty()
-                val fileName = "usage-${export.date}$suffix.json"
-                val bytes = (json.encodeToString(export) + "\n").toByteArray(Charsets.UTF_8)
-                uploadFile(accessToken, folderId, fileName, "application/json", bytes, overwrite = true)
-                filesWritten++
-            }
-
-            ExportResult(filesWritten, daysWithPlaytime, totalMinutes, nowIso)
         } catch (e: Exception) {
             ExportResult(0, 0, 0, nowIso, e.message ?: "Drive usage upload failed")
         }
@@ -108,52 +116,54 @@ object DriveUploader {
         }
 
         return try {
-            val folderId = ensureFolder(accessToken, folderName)
-            val included = store.getCustomIncludedPackages()
-            val excluded = store.getExcludedPackages()
-            val trackedApps = UsageCollector.listInstalledApps(context).filter { app ->
-                if (app.isDetectedGame) app.packageName !in excluded else app.packageName in included
-            }
-
-            val candidates = ScreenshotSyncer.findRecentGameScreenshots(context, trackedApps, daysBack)
-            val alreadyUploaded = store.getCopiedScreenshots().toMutableSet()
-
-            var uploaded = 0
-            var skipped = 0
-
-            for (item in candidates) {
-                if (item.displayName in alreadyUploaded) {
-                    skipped++
-                    continue
+            synchronized(syncLock) {
+                val folderId = ensureFolder(accessToken, folderName)
+                val included = store.getCustomIncludedPackages()
+                val excluded = store.getExcludedPackages()
+                val trackedApps = UsageCollector.listInstalledApps(context).filter { app ->
+                    if (app.isDetectedGame) app.packageName !in excluded else app.packageName in included
                 }
-                val bytes = context.contentResolver.openInputStream(item.mediaUri)?.use { it.readBytes() }
-                    ?: continue
 
-                val status = uploadFile(
-                    accessToken = accessToken,
-                    folderId = folderId,
-                    fileName = item.uploadName,
-                    mimeType = item.mimeType,
-                    bytes = bytes,
-                    overwrite = false,
+                val candidates = ScreenshotSyncer.findRecentGameScreenshots(context, trackedApps, daysBack)
+                val alreadyUploaded = store.getCopiedScreenshots().toMutableSet()
+
+                var uploaded = 0
+                var skipped = 0
+
+                for (item in candidates) {
+                    if (item.displayName in alreadyUploaded) {
+                        skipped++
+                        continue
+                    }
+                    val bytes = context.contentResolver.openInputStream(item.mediaUri)?.use { it.readBytes() }
+                        ?: continue
+
+                    val status = uploadFile(
+                        accessToken = accessToken,
+                        folderId = folderId,
+                        fileName = item.uploadName,
+                        mimeType = item.mimeType,
+                        bytes = bytes,
+                        overwrite = false,
+                    )
+                    alreadyUploaded.add(item.displayName)
+                    if (status == UploadStatus.SKIPPED) skipped++ else uploaded++
+                }
+
+                val trimmed = if (alreadyUploaded.size > 500) {
+                    alreadyUploaded.sortedDescending().take(500).toSet()
+                } else {
+                    alreadyUploaded
+                }
+                store.setCopiedScreenshots(trimmed)
+
+                ScreenshotSyncResult(
+                    copiedCount = uploaded,
+                    skippedAlreadyCopied = skipped,
+                    matchedTotal = candidates.size,
+                    syncedAtIso = nowIso,
                 )
-                alreadyUploaded.add(item.displayName)
-                if (status == UploadStatus.SKIPPED) skipped++ else uploaded++
             }
-
-            val trimmed = if (alreadyUploaded.size > 500) {
-                alreadyUploaded.sortedDescending().take(500).toSet()
-            } else {
-                alreadyUploaded
-            }
-            store.setCopiedScreenshots(trimmed)
-
-            ScreenshotSyncResult(
-                copiedCount = uploaded,
-                skippedAlreadyCopied = skipped,
-                matchedTotal = candidates.size,
-                syncedAtIso = nowIso,
-            )
         } catch (e: Exception) {
             ScreenshotSyncResult(0, 0, 0, nowIso, e.message ?: "Drive screenshot upload failed")
         }
