@@ -53,4 +53,55 @@ class ScreenshotSyncerTest {
             )
         )
     }
+
+    @Test
+    fun `pixel style name has no package to match`() {
+        assertNull(ScreenshotSyncer.matchTrackedPackage("Screenshot_20261213-103751.png", tracked))
+    }
+
+    @Test
+    fun `attributed name appends underscored package`() {
+        assertEquals(
+            "Screenshot_20261213_103751_com_nianticlabs_pokemongo.png",
+            ScreenshotSyncer.attributedName("Screenshot_20261213-103751.png", "com.nianticlabs.pokemongo"),
+        )
+        assertEquals(
+            "Screenshot_20261213_103751_jp_pokemon_pokemontcgp.png",
+            ScreenshotSyncer.attributedName("Screenshot_20261213-103751~2.png", "jp.pokemon.pokemontcgp"),
+        )
+    }
+
+    @Test
+    fun `attributed name ignores names that already carry an app`() {
+        assertNull(
+            ScreenshotSyncer.attributedName(
+                "Screenshot_20261213_214500_Balatro.jpg",
+                "com.playstack.balatro.android",
+            )
+        )
+    }
+
+    @Test
+    fun `foreground package is the most recently resumed app still open`() {
+        val events = listOf(
+            UsageEventSample("com.whatsapp", 1_000, ForegroundEventType.RESUMED),
+            UsageEventSample("com.whatsapp", 2_000, ForegroundEventType.PAUSED),
+            UsageEventSample("com.nianticlabs.pokemongo", 2_100, ForegroundEventType.RESUMED),
+            UsageEventSample("com.nianticlabs.pokemongo", 9_000, ForegroundEventType.PAUSED),
+            UsageEventSample("com.android.chrome", 9_100, ForegroundEventType.RESUMED),
+        )
+        assertEquals("com.nianticlabs.pokemongo", ScreenshotSyncer.foregroundPackageAt(events, 5_000))
+        assertEquals("com.whatsapp", ScreenshotSyncer.foregroundPackageAt(events, 1_500))
+        assertEquals("com.android.chrome", ScreenshotSyncer.foregroundPackageAt(events, 10_000))
+    }
+
+    @Test
+    fun `foreground package is null when nothing is open`() {
+        val events = listOf(
+            UsageEventSample("com.nianticlabs.pokemongo", 1_000, ForegroundEventType.RESUMED),
+            UsageEventSample("com.nianticlabs.pokemongo", 2_000, ForegroundEventType.PAUSED),
+        )
+        assertNull(ScreenshotSyncer.foregroundPackageAt(events, 500))
+        assertNull(ScreenshotSyncer.foregroundPackageAt(events, 3_000))
+    }
 }

@@ -132,7 +132,7 @@ object DriveUploader {
                 val status = uploadFile(
                     accessToken = accessToken,
                     folderId = folderId,
-                    fileName = item.displayName,
+                    fileName = item.uploadName,
                     mimeType = item.mimeType,
                     bytes = bytes,
                     overwrite = false,

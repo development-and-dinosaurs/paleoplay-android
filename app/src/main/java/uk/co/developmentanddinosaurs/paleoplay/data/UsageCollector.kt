@@ -80,6 +80,35 @@ object UsageCollector {
             .sortedWith(compareByDescending<InstalledAppInfo> { it.isDetectedGame }.thenBy { it.appName.lowercase() })
     }
 
+    /**
+     * Raw foreground (resumed/paused) events between [startMs] and [endMs].
+     * Android keeps these for roughly 7-10 days.
+     */
+    fun loadForegroundEvents(context: Context, startMs: Long, endMs: Long): List<UsageEventSample> {
+        if (endMs <= startMs || !hasUsageAccessPermission(context)) return emptyList()
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        return loadForegroundEvents(usm, startMs, endMs)
+    }
+
+    private fun loadForegroundEvents(usm: UsageStatsManager, startMs: Long, endMs: Long): List<UsageEventSample> {
+        val samples = mutableListOf<UsageEventSample>()
+        val usageEvents = usm.queryEvents(startMs, endMs)
+        val event = UsageEvents.Event()
+        while (usageEvents.hasNextEvent()) {
+            usageEvents.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            val mappedType = when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundEventType.RESUMED
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED,
+                -> ForegroundEventType.PAUSED
+                else -> null
+            } ?: continue
+            samples.add(UsageEventSample(packageName = pkg, timestampMs = event.timeStamp, type = mappedType))
+        }
+        return samples
+    }
+
     fun collectForDate(
         context: Context,
         date: LocalDate,
@@ -93,28 +122,10 @@ object UsageCollector {
         val effectiveEndMs = minOf(windowEndMs, nowMs)
 
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val samples = mutableListOf<UsageEventSample>()
-        if (effectiveEndMs > windowStartMs) {
-            val usageEvents = usm.queryEvents(windowStartMs, effectiveEndMs)
-            val event = UsageEvents.Event()
-            while (usageEvents.hasNextEvent()) {
-                usageEvents.getNextEvent(event)
-                val pkg = event.packageName ?: continue
-                val mappedType = when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> ForegroundEventType.RESUMED
-                    UsageEvents.Event.ACTIVITY_PAUSED,
-                    UsageEvents.Event.ACTIVITY_STOPPED,
-                    -> ForegroundEventType.PAUSED
-                    else -> null
-                } ?: continue
-                samples.add(
-                    UsageEventSample(
-                        packageName = pkg,
-                        timestampMs = event.timeStamp,
-                        type = mappedType,
-                    )
-                )
-            }
+        val samples = if (effectiveEndMs > windowStartMs) {
+            loadForegroundEvents(usm, windowStartMs, effectiveEndMs)
+        } else {
+            emptyList()
         }
 
         var durationsByPkg = computeForegroundDurations(samples, windowStartMs, effectiveEndMs)
