@@ -3,6 +3,7 @@ package uk.co.developmentanddinosaurs.paleoplay.data
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -43,6 +44,9 @@ object ScreenshotSyncer {
     // Look this far before the oldest screenshot so an app already open at
     // capture time still has its resume event in the window.
     private const val EVENT_LOOKBACK_MS = 6 * 60 * 60 * 1000L
+
+    // A game paused this recently still counts as on screen.
+    private const val FOREGROUND_GRACE_MS = 30_000L
 
     fun requiredPermission(): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -107,19 +111,46 @@ object ScreenshotSyncer {
         BARE_TIMESTAMP.matchEntire(displayName) != null
 
     /**
-     * Pure lookup of the app in the foreground at [atMs]: the most recently
-     * resumed package that has not paused since. Null if nothing was open.
+     * Pure lookup of the app on screen at [atMs], ignoring [ignoredPackages]
+     * (launchers and System UI, which take the foreground when a screenshot is
+     * taken from Recents). Returns the most recently resumed app still open;
+     * failing that, the app that paused most recently if it paused within
+     * [graceMs] of [atMs]. Null if neither applies.
      */
-    internal fun foregroundPackageAt(events: List<UsageEventSample>, atMs: Long): String? {
+    internal fun foregroundPackageAt(
+        events: List<UsageEventSample>,
+        atMs: Long,
+        ignoredPackages: Set<String> = emptySet(),
+        graceMs: Long = FOREGROUND_GRACE_MS,
+    ): String? {
         val active = mutableMapOf<String, Long>()
+        var lastPaused: Pair<String, Long>? = null
         for (ev in events.sortedBy { it.timestampMs }) {
             if (ev.timestampMs > atMs) break
+            if (ev.packageName in ignoredPackages) continue
             when (ev.type) {
                 ForegroundEventType.RESUMED -> active[ev.packageName] = ev.timestampMs
-                ForegroundEventType.PAUSED -> active.remove(ev.packageName)
+                ForegroundEventType.PAUSED -> {
+                    if (active.remove(ev.packageName) != null) {
+                        lastPaused = ev.packageName to ev.timestampMs
+                    }
+                }
             }
         }
-        return active.maxByOrNull { it.value }?.key
+        active.maxByOrNull { it.value }?.let { return it.key }
+        return lastPaused?.takeIf { atMs - it.second <= graceMs }?.first
+    }
+
+    private fun launcherAndSystemPackages(context: Context): Set<String> {
+        val pm = context.packageManager
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val launchers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(home, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(home, 0)
+        }.map { it.activityInfo.packageName }
+        return (launchers + "com.android.systemui").toSet()
     }
 
     private fun matchesPrefixBoundary(value: String, prefix: String): Boolean {
@@ -214,8 +245,9 @@ object ScreenshotSyncer {
             val trackedPkgs = trackedApps.map { it.packageName }.toSet()
             val startMs = unattributed.minOf { it.takenMs } - EVENT_LOOKBACK_MS
             val events = UsageCollector.loadForegroundEvents(context, startMs, System.currentTimeMillis())
+            val ignored = launcherAndSystemPackages(context)
             for (item in unattributed) {
-                val pkg = foregroundPackageAt(events, item.takenMs - SAVE_LAG_MS) ?: continue
+                val pkg = foregroundPackageAt(events, item.takenMs - SAVE_LAG_MS, ignored) ?: continue
                 if (pkg !in trackedPkgs) continue
                 val uploadName = attributedName(item.displayName, pkg) ?: continue
                 results.add(

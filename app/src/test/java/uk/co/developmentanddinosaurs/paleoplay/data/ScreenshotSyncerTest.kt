@@ -102,6 +102,33 @@ class ScreenshotSyncerTest {
             UsageEventSample("com.nianticlabs.pokemongo", 2_000, ForegroundEventType.PAUSED),
         )
         assertNull(ScreenshotSyncer.foregroundPackageAt(events, 500))
-        assertNull(ScreenshotSyncer.foregroundPackageAt(events, 3_000))
+        assertNull(ScreenshotSyncer.foregroundPackageAt(events, 40_000))
+    }
+
+    @Test
+    fun `screenshot from Recents is credited to the game, not the launcher`() {
+        // Real Pixel sequence from 18 Dec: launcher resumes, game pauses, screenshot saved.
+        val launcher = "com.google.android.apps.nexuslauncher"
+        val events = listOf(
+            UsageEventSample("com.nianticlabs.pokemongo", 0, ForegroundEventType.RESUMED),
+            UsageEventSample(launcher, 444_000, ForegroundEventType.RESUMED),
+            UsageEventSample("com.nianticlabs.pokemongo", 445_000, ForegroundEventType.PAUSED),
+            UsageEventSample(launcher, 447_000, ForegroundEventType.PAUSED),
+            UsageEventSample("com.nianticlabs.pokemongo", 447_000, ForegroundEventType.RESUMED),
+        )
+        assertEquals(
+            "com.nianticlabs.pokemongo",
+            ScreenshotSyncer.foregroundPackageAt(events, 446_000, setOf(launcher)),
+        )
+    }
+
+    @Test
+    fun `app paused long before the screenshot is not credited`() {
+        val events = listOf(
+            UsageEventSample("com.nianticlabs.pokemongo", 0, ForegroundEventType.RESUMED),
+            UsageEventSample("com.nianticlabs.pokemongo", 10_000, ForegroundEventType.PAUSED),
+        )
+        assertEquals("com.nianticlabs.pokemongo", ScreenshotSyncer.foregroundPackageAt(events, 30_000))
+        assertNull(ScreenshotSyncer.foregroundPackageAt(events, 60_000))
     }
 }
