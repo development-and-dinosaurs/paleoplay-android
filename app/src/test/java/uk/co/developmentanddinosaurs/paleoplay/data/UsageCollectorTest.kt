@@ -39,4 +39,30 @@ class UsageCollectorTest {
         val totals = UsageCollector.computeForegroundDurations(events, 0L, 100_000L)
         assertEquals(30_000L, totals["com.game.a"])
     }
+
+    @Test
+    fun `keeps session alive across overlapping multi-activity transition`() {
+        val events = listOf(
+            UsageEventSample("com.tencent.mhadv", 0L, ForegroundEventType.RESUMED, "SplashActivity"),
+            UsageEventSample("com.tencent.mhadv", 300_000L, ForegroundEventType.RESUMED, "GameActivity"),
+            // Splash pauses/stops after GameActivity is already resumed.
+            UsageEventSample("com.tencent.mhadv", 301_000L, ForegroundEventType.PAUSED, "SplashActivity"),
+            UsageEventSample("com.tencent.mhadv", 302_000L, ForegroundEventType.PAUSED, "SplashActivity"),
+            UsageEventSample("com.tencent.mhadv", 3_900_000L, ForegroundEventType.PAUSED, "GameActivity"),
+        )
+        val totals = UsageCollector.computeForegroundDurations(events, 0L, 4_000_000L)
+        assertEquals(3_900_000L, totals["com.tencent.mhadv"])
+    }
+
+    @Test
+    fun `handles same-timestamp activity handoff without dropping session`() {
+        val events = listOf(
+            UsageEventSample("com.tencent.mhadv", 0L, ForegroundEventType.RESUMED, "SplashActivity"),
+            UsageEventSample("com.tencent.mhadv", 300_000L, ForegroundEventType.RESUMED, "GameActivity"),
+            UsageEventSample("com.tencent.mhadv", 300_000L, ForegroundEventType.PAUSED, "SplashActivity"),
+            UsageEventSample("com.tencent.mhadv", 3_900_000L, ForegroundEventType.PAUSED, "GameActivity"),
+        )
+        val totals = UsageCollector.computeForegroundDurations(events, 0L, 4_000_000L)
+        assertEquals(3_900_000L, totals["com.tencent.mhadv"])
+    }
 }

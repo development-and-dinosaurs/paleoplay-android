@@ -22,6 +22,7 @@ data class UsageEventSample(
     val packageName: String,
     val timestampMs: Long,
     val type: ForegroundEventType,
+    val className: String = "",
 )
 
 object UsageCollector {
@@ -104,7 +105,14 @@ object UsageCollector {
                 -> ForegroundEventType.PAUSED
                 else -> null
             } ?: continue
-            samples.add(UsageEventSample(packageName = pkg, timestampMs = event.timeStamp, type = mappedType))
+            samples.add(
+                UsageEventSample(
+                    packageName = pkg,
+                    timestampMs = event.timeStamp,
+                    type = mappedType,
+                    className = event.className.orEmpty(),
+                ),
+            )
         }
         return samples
     }
@@ -224,18 +232,41 @@ object UsageCollector {
         if (windowEndMs <= windowStartMs) return emptyMap()
         val totals = mutableMapOf<String, Long>()
         val activeStart = mutableMapOf<String, Long>()
+        val activeActivities = mutableMapOf<String, MutableSet<String>>()
         val seenEvent = mutableSetOf<String>()
 
-        for (ev in events.sortedBy { it.timestampMs }) {
+        val sortedEvents = events.sortedWith(
+            compareBy<UsageEventSample> { it.timestampMs }
+                .thenBy { if (it.type == ForegroundEventType.PAUSED) 0 else 1 },
+        )
+
+        for (ev in sortedEvents) {
             val ts = ev.timestampMs.coerceIn(windowStartMs, windowEndMs)
             when (ev.type) {
                 ForegroundEventType.RESUMED -> {
                     seenEvent.add(ev.packageName)
+                    activeActivities.getOrPut(ev.packageName) { mutableSetOf() }.add(ev.className)
                     if (ev.packageName !in activeStart) {
                         activeStart[ev.packageName] = ts
                     }
                 }
                 ForegroundEventType.PAUSED -> {
+                    val activeSet = activeActivities[ev.packageName]
+                    if (activeSet != null) {
+                        // Ignore pause/stop from a previous activity while another activity
+                        // of the same package (e.g. GameActivity) is still resumed.
+                        if (ev.className in activeSet) {
+                            activeSet.remove(ev.className)
+                        } else if (activeSet.isNotEmpty()) {
+                            seenEvent.add(ev.packageName)
+                            continue
+                        }
+                        if (activeSet.isNotEmpty()) {
+                            seenEvent.add(ev.packageName)
+                            continue
+                        }
+                        activeActivities.remove(ev.packageName)
+                    }
                     val start = activeStart.remove(ev.packageName)
                     if (start != null) {
                         totals[ev.packageName] = (totals[ev.packageName] ?: 0L) + (ts - start)
