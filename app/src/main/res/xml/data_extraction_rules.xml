@@ -5,10 +5,12 @@
         <exclude domain="sharedpref" path="museum.xml" />
         <exclude domain="sharedpref" path="nintendo.xml" />
         <exclude domain="sharedpref" path="playstation.xml" />
+        <exclude domain="sharedpref" path="xbox.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="museum.xml" />
         <exclude domain="sharedpref" path="nintendo.xml" />
         <exclude domain="sharedpref" path="playstation.xml" />
+        <exclude domain="sharedpref" path="xbox.xml" />
     </device-transfer>
 </data-extraction-rules>
