@@ -37,6 +37,16 @@ class PlayStationApiTest {
                         url.queryParameter("offset") == "0" -> 200 to FIRST
                         else -> 200 to secondPage
                     }
+                    "/api/trophy/v1/users/me/trophyTitles" -> 200 to SETS
+                    "/api/trophy/v1/users/me/npCommunicationIds/NPWR00001_00/trophyGroups/all/trophies" ->
+                        if (url.queryParameter("npServiceName") == "trophy") 200 to EARNED else 400 to "{}"
+                    "/api/trophy/v1/npCommunicationIds/NPWR00001_00/trophyGroups/all/trophies" -> 200 to ABOUT
+                    "/api/trophy/v1/users/me/titles/trophyTitles" -> {
+                        val ids = url.queryParameter("npTitleIds")!!.split(',')
+                        if ("BAD" in ids) 404 to "{}" else 200 to ids.joinToString(",", """{"titles":[""", "]}") {
+                            """{"npTitleId":"$it","trophyTitles":[{"npCommunicationId":"for-$it"}]}"""
+                        }
+                    }
                     else -> 404 to ""
                 }
                 return MockResponse().setResponseCode(status).setBody(reply)
@@ -45,7 +55,7 @@ class PlayStationApiTest {
         start()
     }
     private val base = server.url("").toString().trimEnd('/')
-    private val api = PlayStationApi(base, base)
+    private val api = PlayStationApi(base, base, pauseMillis = 0)
 
     @After
     fun stop() = server.shutdown()
@@ -69,6 +79,31 @@ class PlayStationApiTest {
         )
         assertTrue(Regex("[\\w-]{43}").matches(report.account))
         assertFalse("user-1" in report.toString())
+    }
+
+    @Test
+    fun readsTrophiesButNotHiddenLists() {
+        val tokens = api.signIn("good")
+        val sets = api.trophySets(tokens)
+        assertEquals(listOf("NPWR00003_00", "NPWR00001_00"), sets.map { it.id })
+        val set = sets.last()
+        assertEquals(TrophyReport.Set("NPWR00001_00", "A Game", "PS3,PSVITA", 13, 2, "2020-01-01T00:00:00Z"), set)
+        assertEquals(
+            listOf(
+                TrophyReport.Trophy(0, "First", "Do it", "platinum", "https://image.api.playstation.com/a.png", 12.5, 1577836800),
+                TrophyReport.Trophy(2, "Trophy 2", "", "bronze", "", 0.0, 0),
+            ),
+            api.trophies(tokens, set),
+        )
+    }
+
+    @Test
+    fun oneUnknownTitleDoesNotSpoilTheRest() {
+        val tokens = api.signIn("good")
+        val links = api.trophyLinks(tokens, listOf("A", "B", "BAD", "C", "D", "E", "F"))
+        assertEquals(setOf("A", "B", "C", "D", "E", "F"), links.keys)
+        assertEquals(listOf("for-F"), links["F"])
+        assertEquals(emptyMap<String, List<String>>(), api.trophyLinks(tokens, emptyList()))
     }
 
     @Test
@@ -106,6 +141,18 @@ class PlayStationApiTest {
     private fun tokens(key: String) = """{"access_token":"${jwt("user-1")}","refresh_token":"$key","id_token":"${jwt("user-1")}","expires_in":3599}"""
 
     private companion object {
+        const val SETS = """{"trophyTitles":[
+            {"npServiceName":"trophy","npCommunicationId":"NPWR00001_00","trophySetVersion":"01.00","trophyTitleName":"A Game","trophyTitlePlatform":"PS3,PSVITA","definedTrophies":{"bronze":10,"silver":2,"gold":0,"platinum":1},"earnedTrophies":{"bronze":1,"silver":0,"gold":0,"platinum":1},"progress":20,"hiddenFlag":false,"lastUpdatedDateTime":"2020-01-01T00:00:00Z"},
+            {"npCommunicationId":"NPWR00002_00","trophyTitleName":"Hidden","trophyTitlePlatform":"PS4","definedTrophies":{"bronze":1},"earnedTrophies":{"bronze":1},"hiddenFlag":true,"lastUpdatedDateTime":"2020-01-02T00:00:00Z"},
+            {"npCommunicationId":"NPWR00003_00","trophyTitleName":"Newer","trophyTitlePlatform":"PS5","definedTrophies":{"bronze":1},"earnedTrophies":{"bronze":0},"lastUpdatedDateTime":"2021-01-01T00:00:00Z"}
+            ],"totalItemCount":3}"""
+        const val EARNED = """{"trophies":[
+            {"trophyId":0,"trophyHidden":false,"earned":true,"earnedDateTime":"2020-01-01T00:00:00Z","trophyType":"platinum","trophyRare":1,"trophyEarnedRate":"12.5"},
+            {"trophyId":1,"earned":false,"trophyType":"gold","trophyEarnedRate":"1.0"},
+            {"trophyId":2,"earned":true,"trophyType":"bronze"}],"totalItemCount":3}"""
+        const val ABOUT = """{"trophies":[
+            {"trophyId":0,"trophyType":"platinum","trophyName":"First","trophyDetail":"Do it","trophyIconUrl":"https://image.api.playstation.com/a.png","trophyGroupId":"default"},
+            {"trophyId":1,"trophyName":"Second"},{"trophyId":2}],"totalItemCount":3}"""
         const val FIRST = """{"titles":[
             {"titleId":"CUSA01433_00","name":"Rocket League®","category":"ps4_game","service":"none","playCount":100,"playDuration":"PT228H56M33S","firstPlayedDateTime":"2015-07-10T19:40:19Z","lastPlayedDateTime":"2024-08-03T23:28:27.12Z","concept":{"id":1}},
             {"titleId":"CUSA00002_00","name":"Only seconds","category":"ps4_game","playDuration":"PT33S"},

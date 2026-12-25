@@ -100,9 +100,12 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
     /** Sends what was read from a PlayStation account. Throws if it can't. */
     fun sendPlayStation(report: PlayStationReport) = withKey { api.sendPlayStation(it, report) }
 
-    private fun withKey(send: (String) -> Unit) {
+    /** Sends trophies, and returns what else Museum wants. Throws if it can't. */
+    fun sendTrophies(report: TrophyReport): MuseumApi.TrophiesWanted = withKey { api.sendTrophies(it, report) }
+
+    private fun <T> withKey(send: (String) -> T): T {
         val key = token ?: throw MuseumDisconnectedException()
-        try {
+        return try {
             send(key)
         } catch (e: MuseumDisconnectedException) {
             if (token == key) forget()

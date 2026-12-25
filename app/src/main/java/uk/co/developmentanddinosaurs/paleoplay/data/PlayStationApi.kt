@@ -35,8 +35,37 @@ data class PlayStationReport(val account: String, val titles: List<Title>) {
     )
 }
 
+/** Lists of trophies, one for each game. Museum is sent the trophies themselves only if it asks. */
+@Serializable
+data class TrophyReport(val account: String, val sets: List<Set>) {
+    @Serializable
+    data class Set(
+        val id: String,
+        val name: String,
+        val platform: String,
+        val total: Int,
+        val earned: Int,
+        val updated: String,
+        /** The titles with only this list, and those that have others too, as collections do. */
+        val titleIds: List<String> = emptyList(),
+        val partOf: List<String> = emptyList(),
+        val unlocked: List<Trophy>? = null,
+    )
+
+    @Serializable
+    data class Trophy(
+        val id: Int,
+        val name: String,
+        val description: String,
+        val type: String,
+        val icon: String,
+        val rarity: Double,
+        val unlockTime: Long,
+    )
+}
+
 /**
- * Reads a player's own games from the service behind the PlayStation App.
+ * Reads a player's own games and trophies from the service behind the PlayStation App.
  *
  * Sony has no public way to do this, so it signs in as that app does, and Sony can change or block
  * it. How the service works was learnt from psn-api and PSNAWP (both MIT).
@@ -46,6 +75,7 @@ data class PlayStationReport(val account: String, val titles: List<Title>) {
 class PlayStationApi(
     private val accountsUrl: String = "https://ca.account.sony.com",
     private val gamesUrl: String = "https://m.np.playstation.com",
+    private val pauseMillis: Long = 200, // between trophy requests, as there can be a lot
 ) {
     /** Sony replaces the refresh token as it's used, so the newest one has to be kept. */
     @Serializable
@@ -67,6 +97,44 @@ class PlayStationApi(
         val firstPlayedDateTime: String = "",
         val lastPlayedDateTime: String = "",
     )
+
+    @Serializable
+    private data class SetPage(val trophyTitles: List<TrophySet>? = null, val nextOffset: Int? = null)
+
+    @Serializable
+    private data class TrophySet(
+        val npServiceName: String = "",
+        val npCommunicationId: String = "",
+        val trophyTitleName: String = "",
+        val trophyTitlePlatform: String = "",
+        val definedTrophies: Map<String, Int> = emptyMap(),
+        val earnedTrophies: Map<String, Int> = emptyMap(),
+        val hiddenFlag: Boolean = false,
+        val lastUpdatedDateTime: String = "",
+    )
+
+    @Serializable
+    private data class TrophyPage(val trophies: List<Trophy>? = null, val nextOffset: Int? = null)
+
+    @Serializable
+    private data class Trophy(
+        val trophyId: Int = -1,
+        val trophyType: String = "",
+        val trophyName: String = "",
+        val trophyDetail: String = "",
+        val trophyIconUrl: String = "",
+        val trophyEarnedRate: String = "",
+        val earned: Boolean = false,
+        val earnedDateTime: String = "",
+    )
+
+    @Serializable
+    private data class LinkReply(val titles: List<LinkedTitle>? = null)
+
+    @Serializable
+    private data class LinkedTitle(val npTitleId: String = "", val trophyTitles: List<TrophySet> = emptyList())
+
+    private class NotFoundException : IOException("PlayStation returned an error (404)")
 
     /** Sony's sign-in page. The password is only ever typed there, in the browser. */
     fun signInUrl(state: String): String = "$accountsUrl/api/authz/v3/oauth/authorize?" + form(
@@ -96,21 +164,86 @@ class PlayStationApi(
     fun games(tokens: Tokens, zone: ZoneId = ZoneId.systemDefault()): PlayStationReport {
         val account = accountOf(tokens.id) ?: accountOf(tokens.access)
             ?: throw IOException("PlayStation's reply wasn't what the app expected")
-        val titles = mutableListOf<PlayStationReport.Title>()
+        val played = pages(tokens, "/api/gamelist/v2/users/me/titles") {
+            val page = json.decodeFromString<Page>(it)
+            page.titles to page.nextOffset
+        }
+        return PlayStationReport(account, played.mapNotNull { titleOf(it, zone) }.distinctBy { it.titleId to it.platform })
+    }
+
+    /** Every list of trophies but those the player has hidden, the latest first, without the trophies. */
+    fun trophySets(tokens: Tokens): List<TrophyReport.Set> =
+        pages(tokens, "/api/trophy/v1/users/me/trophyTitles") {
+            val page = json.decodeFromString<SetPage>(it)
+            page.trophyTitles to page.nextOffset
+        }.filter { !it.hiddenFlag }.map {
+            TrophyReport.Set(
+                id = it.npCommunicationId,
+                name = it.trophyTitleName,
+                platform = it.trophyTitlePlatform,
+                total = it.definedTrophies.values.sum(),
+                earned = it.earnedTrophies.values.sum(),
+                updated = it.lastUpdatedDateTime,
+            )
+        }.sortedByDescending { it.updated }
+
+    /** The trophies a player has earned in one list. */
+    fun trophies(tokens: Tokens, set: TrophyReport.Set): List<TrophyReport.Trophy> {
+        val service = if ("PS5" in set.platform) "trophy2" else "trophy"
+        val path = "npCommunicationIds/${set.id}/trophyGroups/all/trophies"
+        fun read(from: String) = pages(tokens, "/api/trophy/v1/$from$path", "npServiceName" to service) {
+            val page = json.decodeFromString<TrophyPage>(it)
+            page.trophies to page.nextOffset
+        }.also { Thread.sleep(pauseMillis) }
+        val earned = read("users/me/").filter { it.earned }
+        if (earned.isEmpty()) return emptyList()
+        val about = read("").associateBy { it.trophyId }
+        return earned.mapNotNull {
+            val trophy = about[it.trophyId] ?: return@mapNotNull null
+            TrophyReport.Trophy(
+                id = it.trophyId,
+                name = trophy.trophyName.ifEmpty { "Trophy ${it.trophyId}" },
+                description = trophy.trophyDetail,
+                type = it.trophyType.ifEmpty { trophy.trophyType },
+                icon = trophy.trophyIconUrl,
+                rarity = it.trophyEarnedRate.toDoubleOrNull() ?: 0.0,
+                unlockTime = runCatching { OffsetDateTime.parse(it.earnedDateTime).toEpochSecond() }.getOrDefault(0),
+            )
+        }
+    }
+
+    /** Says which lists of trophies each title has. */
+    fun trophyLinks(tokens: Tokens, titleIds: List<String>): Map<String, List<String>> =
+        titleIds.chunked(LINKS_AT_ONCE).map { links(tokens, it) }.fold(emptyMap()) { all, some -> all + some }
+
+    private fun links(tokens: Tokens, titleIds: List<String>): Map<String, List<String>> {
+        val url = "$gamesUrl/api/trophy/v1/users/me/titles/trophyTitles?" + form("npTitleIds" to titleIds.joinToString(","))
+        return try {
+            Thread.sleep(pauseMillis)
+            val reply = json.decodeFromString<LinkReply>(send(url, "Bearer ${tokens.access}"))
+            val titles = reply.titles ?: throw IOException("PlayStation's reply wasn't what the app expected")
+            titles.associate { title -> title.npTitleId to title.trophyTitles.map { it.npCommunicationId } }
+        } catch (e: NotFoundException) {
+            // One it doesn't know spoils the rest, so they're asked about one by one.
+            if (titleIds.size == 1) emptyMap() else trophyLinksOneByOne(tokens, titleIds)
+        }
+    }
+
+    private fun trophyLinksOneByOne(tokens: Tokens, titleIds: List<String>): Map<String, List<String>> =
+        titleIds.map { links(tokens, listOf(it)) }.fold(emptyMap()) { all, some -> all + some }
+
+    private fun <T> pages(tokens: Tokens, path: String, vararg query: Pair<String, String>, read: (String) -> Pair<List<T>?, Int?>): List<T> {
+        val all = mutableListOf<T>()
         var offset = 0
         repeat(MAX_PAGES) {
-            val url = "$gamesUrl/api/gamelist/v2/users/me/titles?" + form(
-                "limit" to "$PAGE_SIZE",
-                "offset" to "$offset",
-            )
-            val page = json.decodeFromString<Page>(send(url, "Bearer ${tokens.access}"))
-            val played = page.titles ?: throw IOException("PlayStation's reply wasn't what the app expected")
-            played.mapNotNullTo(titles) { titleOf(it, zone) }
-            val next = page.nextOffset ?: 0
-            if (next <= offset || played.isEmpty()) return PlayStationReport(account, titles.distinctBy { it.titleId to it.platform })
+            val url = "$gamesUrl$path?" + form(*query, "limit" to "$PAGE_SIZE", "offset" to "$offset")
+            val (items, nextOffset) = read(send(url, "Bearer ${tokens.access}"))
+            all += items ?: throw IOException("PlayStation's reply wasn't what the app expected")
+            val next = nextOffset ?: 0
+            if (next <= offset || items.isEmpty()) return all
             offset = next
         }
-        throw IOException("PlayStation listed more games than the app expected")
+        throw IOException("PlayStation listed more than the app expected")
     }
 
     private fun tokens(vararg values: Pair<String, String>): Tokens {
@@ -140,6 +273,7 @@ class PlayStationApi(
             return when {
                 status in 200..299 -> conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
                 status == 401 || signingIn && status == 400 -> throw PlayStationSignedOutException()
+                status == 404 -> throw NotFoundException()
                 status == 429 -> throw IOException("PlayStation is busy, so it'll be tried again later")
                 else -> throw IOException("PlayStation returned an error ($status)")
             }
@@ -158,6 +292,7 @@ class PlayStationApi(
 
         private const val PAGE_SIZE = 200
         private const val MAX_PAGES = 50
+        private const val LINKS_AT_ONCE = 5 // Sony's limit
         private val CONSOLES = mapOf("ps4_game" to "PS4", "ps5_native_game" to "PS5")
 
         private const val PC_GAME = "pspc_game"
