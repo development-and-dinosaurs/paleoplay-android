@@ -49,6 +49,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="npf5c38e31cd085304b" android:host="auth" />
             </intent-filter>
+            <!-- Sony's sign-in page opens this afterwards, as it would for the PlayStation App. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.scee.psxandroid.scecompcall" android:host="redirect" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

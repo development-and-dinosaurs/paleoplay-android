@@ -3,4 +3,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="museum.xml" />
     <exclude domain="sharedpref" path="nintendo.xml" />
+    <exclude domain="sharedpref" path="playstation.xml" />
 </full-backup-content>

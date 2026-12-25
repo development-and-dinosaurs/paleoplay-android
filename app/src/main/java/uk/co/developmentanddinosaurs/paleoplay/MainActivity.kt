@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uk.co.developmentanddinosaurs.paleoplay.data.NintendoApi
+import uk.co.developmentanddinosaurs.paleoplay.data.PlayStationApi
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.ui.MainViewModel
 import uk.co.developmentanddinosaurs.paleoplay.ui.PaleoplayScreen
@@ -77,6 +78,8 @@ class MainActivity : ComponentActivity() {
                     onDisconnectMuseum = viewModel::disconnectMuseum,
                     onConnectNintendo = { openNintendo(viewModel.startConnectingNintendo()) },
                     onDisconnectNintendo = viewModel::disconnectNintendo,
+                    onConnectPlayStation = { openPlayStation(viewModel.startConnectingPlayStation()) },
+                    onDisconnectPlayStation = viewModel::disconnectPlayStation,
                     onConnectDrive = { viewModel.connectGoogleDrive(launchConsent) },
                     onDisconnectDrive = viewModel::disconnectGoogleDrive,
                     onToggleAutoExport = viewModel::setAutoExport,
@@ -101,6 +104,7 @@ class MainActivity : ComponentActivity() {
         when (link.scheme) {
             "rexremix-museum" -> viewModel.finishConnectingMuseum(link)
             NintendoApi.REDIRECT_SCHEME -> viewModel.finishConnectingNintendo(link)
+            PlayStationApi.REDIRECT_SCHEME -> viewModel.finishConnectingPlayStation(link)
         }
     }
 
@@ -112,6 +116,11 @@ class MainActivity : ComponentActivity() {
     private fun openNintendo(page: Uri) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
             .onFailure { viewModel.showNintendoMessage("Install a web browser to connect Nintendo") }
+    }
+
+    private fun openPlayStation(page: Uri) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
+            .onFailure { viewModel.showPlayStationMessage("Install a web browser to connect PlayStation") }
     }
 
     override fun onResume() {

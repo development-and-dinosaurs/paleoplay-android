@@ -44,6 +44,16 @@ You sign in on Nintendo's website, so the app never sees your password. The sign
 
 How Nintendo's service works was learnt from [Vestigo](https://github.com/cmgfender/playtracker) (MIT) and [nxapi](https://github.com/samuelthomas2774/nxapi).
 
+### PlayStation (unofficial)
+
+The app can also send your PS4 and PS5 games to Museum: total time for each, and when you first and last played it. It's off unless you turn it on.
+
+**This could put your PlayStation account at risk.** Sony has no official way for other apps to read play history, so this uses the private service behind the PlayStation App and identifies itself as that app. That may break PlayStation's terms, and Sony can suspend accounts that do. It can also stop working at any time. This app isn't made or approved by Sony.
+
+You sign in on Sony's website, so the app never sees your password. The sign-in key it gets back is encrypted, left out of backups and never sent to Museum. If your device asks which app to open after you sign in, choose Paleoplay.
+
+How Sony's service works was learnt from [psn-api](https://github.com/achievements-app/psn-api) and [PSNAWP](https://github.com/isFakeAccount/psnawp) (both MIT).
+
 ## Setup for your own Paleoplay site
 1. Download `paleoplay-android.apk` from GitHub Releases (or the latest Actions build artifact) and install it.
 2. Open **Paleoplay**, tap **Grant** to enable Usage Access, and **Choose** a folder on your device (e.g. `Documents/PaleoplayUsage`).

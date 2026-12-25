@@ -61,6 +61,8 @@ fun PaleoplayScreen(
     onDisconnectMuseum: () -> Unit,
     onConnectNintendo: () -> Unit,
     onDisconnectNintendo: () -> Unit,
+    onConnectPlayStation: () -> Unit,
+    onDisconnectPlayStation: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -108,6 +110,8 @@ fun PaleoplayScreen(
                     onDisconnectMuseum = onDisconnectMuseum,
                     onConnectNintendo = onConnectNintendo,
                     onDisconnectNintendo = onDisconnectNintendo,
+                    onConnectPlayStation = onConnectPlayStation,
+                    onDisconnectPlayStation = onDisconnectPlayStation,
                     onConnectDrive = onConnectDrive,
                     onDisconnectDrive = onDisconnectDrive,
                     onToggleAutoExport = onToggleAutoExport,
@@ -157,6 +161,8 @@ private fun SetupCard(
     onDisconnectMuseum: () -> Unit,
     onConnectNintendo: () -> Unit,
     onDisconnectNintendo: () -> Unit,
+    onConnectPlayStation: () -> Unit,
+    onDisconnectPlayStation: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -211,7 +217,27 @@ private fun SetupCard(
 
             if (state.museumConnected) {
                 HorizontalDivider()
-                NintendoRow(state, onConnectNintendo, onDisconnectNintendo)
+                UnofficialRow(
+                    name = "Nintendo Switch (unofficial)",
+                    connected = state.nintendoConnected,
+                    busy = state.nintendoBusy,
+                    message = state.nintendoMessage,
+                    warningTitle = "This could put your Nintendo account at risk",
+                    warning = NINTENDO_WARNING,
+                    onConnect = onConnectNintendo,
+                    onDisconnect = onDisconnectNintendo,
+                )
+                HorizontalDivider()
+                UnofficialRow(
+                    name = "PlayStation (unofficial)",
+                    connected = state.playStationConnected,
+                    busy = state.playStationBusy,
+                    message = state.playStationMessage,
+                    warningTitle = "This could put your PlayStation account at risk",
+                    warning = PLAYSTATION_WARNING,
+                    onConnect = onConnectPlayStation,
+                    onDisconnect = onDisconnectPlayStation,
+                )
             }
 
             HorizontalDivider()
@@ -312,8 +338,34 @@ private fun SetupCard(
     }
 }
 
+private val NINTENDO_WARNING = listOf(
+    "Nintendo doesn't offer a way for other apps to read your play history. This uses the private service behind its own Nintendo Store app.",
+    "That may break Nintendo's terms. Nintendo can suspend or close accounts that break them, and you could lose the games you've bought.",
+    "You sign in on Nintendo's website, so this app never sees your password. It keeps a sign-in key, encrypted, on this device. The key also covers your Nintendo profile and email address, but the app doesn't read those.",
+    "Museum gets your Switch games, playtime and the dates you played. It doesn't get the key.",
+    "This app isn't made or approved by Nintendo, and it may stop working at any time.",
+)
+
+private val PLAYSTATION_WARNING = listOf(
+    "PlayStation doesn't offer a way for other apps to read your play history. This uses the private service behind the PlayStation App, and identifies itself as that app to do so.",
+    "That may break PlayStation's terms. Sony can suspend accounts that break them, and you could lose access to the games you've bought.",
+    "You sign in on Sony's website, so this app never sees your password. It keeps a sign-in key, encrypted, on this device. The key also covers your profile, friends and messages, but the app doesn't read those.",
+    "Museum gets your PS4 and PS5 games, playtime, and when you first and last played each one. That may include games you've hidden on PlayStation. It doesn't get the key.",
+    "If your device asks which app to open after you sign in, choose Paleoplay. You may have to sign in again every couple of months.",
+    "This app isn't made or approved by Sony, and it may stop working at any time.",
+)
+
 @Composable
-private fun NintendoRow(state: MainUiState, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+private fun UnofficialRow(
+    name: String,
+    connected: Boolean,
+    busy: Boolean,
+    message: String?,
+    warningTitle: String,
+    warning: List<String>,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
     var showWarning by remember { mutableStateOf(false) }
 
     Row(
@@ -322,18 +374,18 @@ private fun NintendoRow(state: MainUiState, onConnect: () -> Unit, onDisconnect:
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = if (state.nintendoConnected) Icons.Default.CloudDone else Icons.Default.CloudOff,
+            imageVector = if (connected) Icons.Default.CloudDone else Icons.Default.CloudOff,
             contentDescription = null,
-            tint = if (state.nintendoConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(modifier = Modifier.weight(1f)) {
-            Text("Nintendo Switch (unofficial)", style = MaterialTheme.typography.bodyLarge)
+            Text(name, style = MaterialTheme.typography.bodyLarge)
             Text(
-                if (state.nintendoConnected) "Sending play history to Museum" else "Optional. Read the warning before you connect",
+                if (connected) "Sending play history to Museum" else "Optional. Read the warning before you connect",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            state.nintendoMessage?.let {
+            message?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
@@ -341,9 +393,9 @@ private fun NintendoRow(state: MainUiState, onConnect: () -> Unit, onDisconnect:
                 )
             }
         }
-        if (state.nintendoBusy) {
+        if (busy) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-        } else if (state.nintendoConnected) {
+        } else if (connected) {
             TextButton(onClick = onDisconnect) { Text("Disconnect") }
         } else {
             OutlinedButton(onClick = { showWarning = true }) { Text("Connect") }
@@ -354,17 +406,13 @@ private fun NintendoRow(state: MainUiState, onConnect: () -> Unit, onDisconnect:
         AlertDialog(
             onDismissRequest = { showWarning = false },
             icon = { Icon(Icons.Default.Warning, contentDescription = null) },
-            title = { Text("This could put your Nintendo account at risk") },
+            title = { Text(warningTitle) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Nintendo doesn't offer a way for other apps to read your play history. This uses the private service behind its own Nintendo Store app.")
-                    Text("That may break Nintendo's terms. Nintendo can suspend or close accounts that break them, and you could lose the games you've bought.")
-                    Text("You sign in on Nintendo's website, so this app never sees your password. It keeps a sign-in key, encrypted, on this device. The key also covers your Nintendo profile and email address, but the app doesn't read those.")
-                    Text("Museum gets your Switch games, playtime and the dates you played. It doesn't get the key.")
-                    Text("This app isn't made or approved by Nintendo, and it may stop working at any time.")
+                    warning.forEach { Text(it) }
                 }
             },
             confirmButton = {
@@ -428,7 +476,7 @@ private fun ExportCard(
     onSyncScreenshotsNow: () -> Unit,
 ) {
     val hasUsageTarget = state.museumConnected || state.driveConnected || state.exportFolderName != null
-    val canUploadUsage = (state.hasUsageAccess && hasUsageTarget || state.nintendoConnected) && !state.isExporting
+    val canUploadUsage = (state.hasUsageAccess && hasUsageTarget || state.nintendoConnected || state.playStationConnected) && !state.isExporting
     val canUploadShots = state.hasMediaAccess && (state.driveConnected || state.screenshotsFolderName != null) && !state.isSyncingScreenshots
 
     Card(modifier = Modifier.fillMaxWidth()) {
