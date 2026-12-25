@@ -33,7 +33,6 @@ class PlayStationApiTest {
                     }
                     "/api/gamelist/v2/users/me/titles" -> when {
                         request.getHeader("Authorization") != "Bearer ${jwt("user-1")}" -> 401 to "{}"
-                        url.queryParameter("categories") != "ps4_game,ps5_native_game" -> 400 to "{}"
                         gamesStatus != 200 -> gamesStatus to "{}"
                         url.queryParameter("offset") == "0" -> 200 to FIRST
                         else -> 200 to secondPage
@@ -61,8 +60,10 @@ class PlayStationApiTest {
         val report = api.games(tokens, london)
         assertEquals(
             listOf(
-                PlayStationReport.Title("CUSA01433_00", "Rocket League®", "PS4", 13736, "2015-07-10", "2024-08-04"),
-                PlayStationReport.Title("PPSA01433_00", "Rocket League®", "PS5", 5, "2024-01-01", ""),
+                PlayStationReport.Title("CUSA01433_00", "Rocket League®", "PS4", 13736, "2015-07-10", "2024-08-04", false),
+                PlayStationReport.Title("PPSA01433_00", "Rocket League®", "PS5", 5, "2024-01-01", "", false),
+                PlayStationReport.Title("CUSA00004_00", "Delisted", "PS4", 26, "", "", true),
+                PlayStationReport.Title("PPSA00005_00", "Video app", "PS5", 222, "", "", true),
             ),
             report.titles,
         )
@@ -112,6 +113,8 @@ class PlayStationApiTest {
             ],"totalItemCount":5,"nextOffset":3}"""
         const val SECOND = """{"titles":[
             {"titleId":"PPSA01433_00","name":"Rocket League®","category":"ps5_native_game","playDuration":"PT5M","firstPlayedDateTime":"2024-01-01T10:00:00Z","lastPlayedDateTime":null},
+            {"titleId":"CUSA00004_00","name":"Delisted","category":"unknown","playDuration":"PT26M"},
+            {"titleId":"PPSA00005_00","name":"Video app","playDuration":"PT3H42M"},
             {"titleId":"X","name":"A PC game","category":"pspc_game","playDuration":"PT5H"}
             ],"totalItemCount":5,"nextOffset":null}"""
     }
