@@ -42,6 +42,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="rexremix-museum" android:host="connect" />
             </intent-filter>
+            <!-- Nintendo's sign-in page opens this afterwards, as it would for the Nintendo Store app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="npf5c38e31cd085304b" android:host="auth" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

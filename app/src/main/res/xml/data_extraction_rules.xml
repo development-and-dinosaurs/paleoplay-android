@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. This device's Museum key must not be copied to another device. -->
+<!-- Android 12 and newer. This device's keys must not be copied to another device. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="museum.xml" />
+        <exclude domain="sharedpref" path="nintendo.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="museum.xml" />
+        <exclude domain="sharedpref" path="nintendo.xml" />
     </device-transfer>
 </data-extraction-rules>

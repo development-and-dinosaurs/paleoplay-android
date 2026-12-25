@@ -15,6 +15,8 @@ import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
 import uk.co.developmentanddinosaurs.paleoplay.data.GameUsageEntry
 import uk.co.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
 import uk.co.developmentanddinosaurs.paleoplay.data.MuseumSync
+import uk.co.developmentanddinosaurs.paleoplay.data.NintendoSignedOutException
+import uk.co.developmentanddinosaurs.paleoplay.data.NintendoSync
 import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageCollector
@@ -36,6 +38,9 @@ data class MainUiState(
     val museumUsername: String? = null,
     val museumBusy: Boolean = false,
     val museumMessage: String? = null,
+    val nintendoConnected: Boolean = false,
+    val nintendoBusy: Boolean = false,
+    val nintendoMessage: String? = null,
     val driveConnected: Boolean = false,
     val driveStatusMessage: String? = null,
     val exportFolderName: String? = null,
@@ -58,6 +63,7 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = PreferencesStore(application)
     private val museum = MuseumSync(application)
+    private val nintendo = NintendoSync(application, museum)
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -85,6 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isIgnoringBatteryOptimizations = ignoringBattery,
                 museumConnected = museum.isConnected,
                 museumUsername = museum.username,
+                nintendoConnected = nintendo.isConnected,
                 driveConnected = store.isDriveConnected(),
                 exportFolderName = folderName,
                 screenshotsFolderName = shotsFolderName,
@@ -174,6 +181,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             refresh()
         }
+    }
+
+    fun startConnectingNintendo(): Uri = nintendo.startConnecting()
+
+    fun showNintendoMessage(message: String) {
+        _uiState.update { it.copy(nintendoMessage = message) }
+    }
+
+    fun finishConnectingNintendo(link: Uri) {
+        _uiState.update { it.copy(nintendoBusy = true, nintendoMessage = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val message = try {
+                nintendo.finishConnecting(link)
+                if (store.isAutoExportEnabled()) DailyExportWorker.schedule(getApplication())
+                nintendo.send().message
+            } catch (e: NintendoSignedOutException) {
+                "Nintendo didn't accept that sign-in, so try again"
+            } catch (e: Exception) {
+                "Couldn't connect: ${e.message ?: "no connection"}"
+            }
+            _uiState.update { it.copy(nintendoBusy = false, nintendoMessage = message) }
+            refresh()
+        }
+    }
+
+    fun disconnectNintendo() {
+        nintendo.disconnect()
+        _uiState.update { it.copy(nintendoConnected = false, nintendoMessage = null) }
     }
 
     fun connectGoogleDrive(onNeedsConsent: (IntentSender) -> Unit) {
@@ -298,6 +333,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 null
             }
+            val nintendoSummary = if (museum.isConnected && nintendo.isConnected) nintendo.send().message else null
             val otherSummary = if (useDrive) {
                 when (val auth = DriveAuth.authorize(ctx)) {
                     is DriveAuthResult.Authorized -> {
@@ -339,7 +375,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
 
-            val summary = listOfNotNull(museumSummary, otherSummary).joinToString("\n")
+            val summary = listOfNotNull(museumSummary, nintendoSummary, otherSummary).joinToString("\n")
             store.setLastExportSummary(summary)
             _uiState.update {
                 it.copy(
@@ -347,6 +383,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastExportSummary = summary,
                     museumConnected = museum.isConnected,
                     museumUsername = museum.username,
+                    nintendoConnected = nintendo.isConnected,
                 )
             }
         }

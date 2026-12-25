@@ -20,6 +20,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import uk.co.developmentanddinosaurs.paleoplay.data.NintendoApi
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.ui.MainViewModel
 import uk.co.developmentanddinosaurs.paleoplay.ui.PaleoplayScreen
@@ -38,7 +39,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) handleMuseumLink(intent)
+        if (savedInstanceState == null) handleLink(intent)
         setContent {
             val darkTheme = isSystemInDarkTheme()
             val colorScheme = when {
@@ -74,6 +75,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onConnectMuseum = { openMuseum(viewModel.startConnectingMuseum()) },
                     onDisconnectMuseum = viewModel::disconnectMuseum,
+                    onConnectNintendo = { openNintendo(viewModel.startConnectingNintendo()) },
+                    onDisconnectNintendo = viewModel::disconnectNintendo,
                     onConnectDrive = { viewModel.connectGoogleDrive(launchConsent) },
                     onDisconnectDrive = viewModel::disconnectGoogleDrive,
                     onToggleAutoExport = viewModel::setAutoExport,
@@ -90,17 +93,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleMuseumLink(intent)
+        handleLink(intent)
     }
 
-    private fun handleMuseumLink(intent: Intent?) {
+    private fun handleLink(intent: Intent?) {
         val link = intent?.data ?: return
-        if (link.scheme == "rexremix-museum") viewModel.finishConnectingMuseum(link)
+        when (link.scheme) {
+            "rexremix-museum" -> viewModel.finishConnectingMuseum(link)
+            NintendoApi.REDIRECT_SCHEME -> viewModel.finishConnectingNintendo(link)
+        }
     }
 
     private fun openMuseum(page: Uri) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
             .onFailure { viewModel.showMuseumMessage("Install a web browser to connect Museum") }
+    }
+
+    private fun openNintendo(page: Uri) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
+            .onFailure { viewModel.showNintendoMessage("Install a web browser to connect Nintendo") }
     }
 
     override fun onResume() {

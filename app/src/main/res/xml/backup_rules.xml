@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older. This device's Museum key must not be copied to another device. -->
+<!-- Android 11 and older. This device's keys must not be copied to another device. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="museum.xml" />
+    <exclude domain="sharedpref" path="nintendo.xml" />
 </full-backup-content>
