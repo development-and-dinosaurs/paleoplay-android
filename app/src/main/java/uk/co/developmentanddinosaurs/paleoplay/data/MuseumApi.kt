@@ -56,6 +56,13 @@ class MuseumApi(private val baseUrl: String = "https://museum.rexremix.games") {
         send("POST", "/api/device/playstation", token, json.encodeToString(report))
     }
 
+    /** The lists Museum wants the trophies of, and the titles to look up if any of those are new to it. */
+    @Serializable
+    data class TrophiesWanted(val wanted: List<String> = emptyList(), val titles: List<String> = emptyList())
+
+    fun sendTrophies(token: String, report: TrophyReport): TrophiesWanted =
+        json.decodeFromString(send("POST", "/api/device/playstation/trophies", token, json.encodeToString(report)))
+
     fun disconnect(token: String) {
         send("DELETE", "/api/device", token, null)
     }

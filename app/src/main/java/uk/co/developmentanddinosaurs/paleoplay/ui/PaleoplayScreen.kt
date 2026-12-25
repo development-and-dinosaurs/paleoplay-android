@@ -350,7 +350,7 @@ private val PLAYSTATION_WARNING = listOf(
     "PlayStation doesn't offer a way for other apps to read your play history. This uses the private service behind the PlayStation App, and identifies itself as that app to do so.",
     "That may break PlayStation's terms. Sony can suspend accounts that break them, and you could lose access to the games you've bought.",
     "You sign in on Sony's website, so this app never sees your password. It keeps a sign-in key, encrypted, on this device. The key also covers your profile, friends and messages, but the app doesn't read those.",
-    "Museum gets your PS4 and PS5 games, playtime, and when you first and last played each one. That may include games you've hidden on PlayStation. It doesn't get the key.",
+    "Museum gets your PS4 and PS5 games, playtime, when you first and last played each one, and your trophies, including PS3 and PS Vita ones. That may include games you've hidden on PlayStation, though not from your trophy list. It doesn't get the key.",
     "If your device asks which app to open after you sign in, choose Paleoplay. You may have to sign in again every couple of months.",
     "This app isn't made or approved by Sony, and it may stop working at any time.",
 )

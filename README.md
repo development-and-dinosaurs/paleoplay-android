@@ -46,7 +46,7 @@ How Nintendo's service works was learnt from [Vestigo](https://github.com/cmgfen
 
 ### PlayStation (unofficial)
 
-The app can also send your PS4 and PS5 games to Museum: total time for each, and when you first and last played it. It's off unless you turn it on.
+The app can also send your PS4 and PS5 games to Museum: total time for each, when you first and last played it, and your trophies, including PS3 and PS Vita ones. It's off unless you turn it on.
 
 **This could put your PlayStation account at risk.** Sony has no official way for other apps to read play history, so this uses the private service behind the PlayStation App and identifies itself as that app. That may break PlayStation's terms, and Sony can suspend accounts that do. It can also stop working at any time. This app isn't made or approved by Sony.
 
