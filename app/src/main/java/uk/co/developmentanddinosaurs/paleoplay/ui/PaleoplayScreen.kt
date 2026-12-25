@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
@@ -57,6 +59,8 @@ fun PaleoplayScreen(
     onRequestIgnoreBatteryOptimizations: () -> Unit,
     onConnectMuseum: () -> Unit,
     onDisconnectMuseum: () -> Unit,
+    onConnectNintendo: () -> Unit,
+    onDisconnectNintendo: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -102,6 +106,8 @@ fun PaleoplayScreen(
                     onRequestIgnoreBatteryOptimizations = onRequestIgnoreBatteryOptimizations,
                     onConnectMuseum = onConnectMuseum,
                     onDisconnectMuseum = onDisconnectMuseum,
+                    onConnectNintendo = onConnectNintendo,
+                    onDisconnectNintendo = onDisconnectNintendo,
                     onConnectDrive = onConnectDrive,
                     onDisconnectDrive = onDisconnectDrive,
                     onToggleAutoExport = onToggleAutoExport,
@@ -149,6 +155,8 @@ private fun SetupCard(
     onRequestIgnoreBatteryOptimizations: () -> Unit,
     onConnectMuseum: () -> Unit,
     onDisconnectMuseum: () -> Unit,
+    onConnectNintendo: () -> Unit,
+    onDisconnectNintendo: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -199,6 +207,11 @@ private fun SetupCard(
                 } else {
                     OutlinedButton(onClick = onConnectMuseum) { Text("Connect") }
                 }
+            }
+
+            if (state.museumConnected) {
+                HorizontalDivider()
+                NintendoRow(state, onConnectNintendo, onDisconnectNintendo)
             }
 
             HorizontalDivider()
@@ -300,6 +313,74 @@ private fun SetupCard(
 }
 
 @Composable
+private fun NintendoRow(state: MainUiState, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    var showWarning by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = if (state.nintendoConnected) Icons.Default.CloudDone else Icons.Default.CloudOff,
+            contentDescription = null,
+            tint = if (state.nintendoConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Nintendo Switch (unofficial)", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (state.nintendoConnected) "Sending play history to Museum" else "Optional. Read the warning before you connect",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.nintendoMessage?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (state.nintendoBusy) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+        } else if (state.nintendoConnected) {
+            TextButton(onClick = onDisconnect) { Text("Disconnect") }
+        } else {
+            OutlinedButton(onClick = { showWarning = true }) { Text("Connect") }
+        }
+    }
+
+    if (showWarning) {
+        AlertDialog(
+            onDismissRequest = { showWarning = false },
+            icon = { Icon(Icons.Default.Warning, contentDescription = null) },
+            title = { Text("This could put your Nintendo account at risk") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Nintendo doesn't offer a way for other apps to read your play history. This uses the private service behind its own Nintendo Store app.")
+                    Text("That may break Nintendo's terms. Nintendo can suspend or close accounts that break them, and you could lose the games you've bought.")
+                    Text("You sign in on Nintendo's website, so this app never sees your password. It keeps a sign-in key, encrypted, on this device. The key also covers your Nintendo profile and email address, but the app doesn't read those.")
+                    Text("Museum gets your Switch games, playtime and the dates you played. It doesn't get the key.")
+                    Text("This app isn't made or approved by Nintendo, and it may stop working at any time.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showWarning = false
+                    onConnect()
+                }) { Text("Accept the risk") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWarning = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
 private fun PermissionRow(
     title: String,
     subtitle: String,
@@ -346,7 +427,8 @@ private fun ExportCard(
     onExportUsageNow: () -> Unit,
     onSyncScreenshotsNow: () -> Unit,
 ) {
-    val canUploadUsage = state.hasUsageAccess && (state.museumConnected || state.driveConnected || state.exportFolderName != null) && !state.isExporting
+    val hasUsageTarget = state.museumConnected || state.driveConnected || state.exportFolderName != null
+    val canUploadUsage = (state.hasUsageAccess && hasUsageTarget || state.nintendoConnected) && !state.isExporting
     val canUploadShots = state.hasMediaAccess && (state.driveConnected || state.screenshotsFolderName != null) && !state.isSyncingScreenshots
 
     Card(modifier = Modifier.fillMaxWidth()) {

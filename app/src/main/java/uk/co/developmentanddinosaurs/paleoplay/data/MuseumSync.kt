@@ -52,7 +52,7 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
     /** Forgets the account here even if Museum can't be reached. Returns whether Museum was told. */
     fun disconnect(): Boolean {
         val old = token ?: return true
-        prefs.edit().clear().apply()
+        forget()
         return try {
             api.disconnect(old)
             true
@@ -87,11 +87,27 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
             Result("Museum: sent ${days.size} day(s), ${days.sumOf { d -> d.games.sumOf { it.minutes } }}m")
         } catch (e: MuseumDisconnectedException) {
             // Unless the owner has reconnected in the meantime.
-            if (token == key) prefs.edit().clear().apply()
+            if (token == key) forget()
             Result("Museum disconnected this device. Connect it again to keep syncing")
         } catch (e: Exception) {
             Result("Museum sync failed: ${e.message ?: "no connection"}", retry = true)
         }
+    }
+
+    /** Sends what was read from a Nintendo account. Throws if it can't. */
+    fun sendNintendo(report: NintendoReport) {
+        val key = token ?: throw MuseumDisconnectedException()
+        try {
+            api.sendNintendo(key, report)
+        } catch (e: MuseumDisconnectedException) {
+            if (token == key) forget()
+            throw e
+        }
+    }
+
+    private fun forget() {
+        prefs.edit().clear().apply()
+        NintendoSync.forget(context)
     }
 
     // Android makes a different one for each app, and keeps it if the app is reinstalled.

@@ -34,6 +34,16 @@ Companion Android app for [Paleoplay](https://github.com/development-and-dinosau
 
 It sends up to 30 days straight away, depending on how much Android remembers, then syncs every night.
 
+### Nintendo Switch (unofficial)
+
+Once Museum is connected, the app can also send it your Nintendo Switch play history: total time per game, and minutes per day for the last week. It's off unless you turn it on.
+
+**This could put your Nintendo account at risk.** Nintendo has no official way for other apps to read play history, so this uses the private service behind the Nintendo Store app. That may break Nintendo's terms, and Nintendo can suspend or close accounts that do. It can also stop working at any time. This app isn't made or approved by Nintendo.
+
+You sign in on Nintendo's website, so the app never sees your password. The sign-in key it gets back is encrypted, left out of backups and never sent to Museum.
+
+How Nintendo's service works was learnt from [Vestigo](https://github.com/cmgfender/playtracker) (MIT) and [nxapi](https://github.com/samuelthomas2774/nxapi).
+
 ## Setup for your own Paleoplay site
 1. Download `paleoplay-android.apk` from GitHub Releases (or the latest Actions build artifact) and install it.
 2. Open **Paleoplay**, tap **Grant** to enable Usage Access, and **Choose** a folder on your device (e.g. `Documents/PaleoplayUsage`).
