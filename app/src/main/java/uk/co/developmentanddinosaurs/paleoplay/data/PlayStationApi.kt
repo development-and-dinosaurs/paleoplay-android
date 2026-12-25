@@ -30,6 +30,8 @@ data class PlayStationReport(val account: String, val titles: List<Title>) {
         val minutes: Int,
         val firstPlayed: String,
         val lastPlayed: String,
+        /** Sony doesn't say it's a game. Some delisted games are like this, and so are apps such as Netflix. */
+        val unlabelled: Boolean,
     )
 }
 
@@ -100,7 +102,6 @@ class PlayStationApi(
             val url = "$gamesUrl/api/gamelist/v2/users/me/titles?" + form(
                 "limit" to "$PAGE_SIZE",
                 "offset" to "$offset",
-                "categories" to CONSOLES.keys.joinToString(","), // leaves out PC games and apps such as Netflix
             )
             val page = json.decodeFromString<Page>(send(url, "Bearer ${tokens.access}"))
             val played = page.titles ?: throw IOException("PlayStation's reply wasn't what the app expected")
@@ -159,22 +160,26 @@ class PlayStationApi(
         private const val MAX_PAGES = 50
         private val CONSOLES = mapOf("ps4_game" to "PS4", "ps5_native_game" to "PS5")
 
+        private const val PC_GAME = "pspc_game"
+
         private val json = Json {
             ignoreUnknownKeys = true
             coerceInputValues = true
         }
 
         private fun titleOf(played: Played, zone: ZoneId): PlayStationReport.Title? {
-            val platform = CONSOLES[played.category] ?: return null
+            if (played.category == PC_GAME) return null
+            val console = CONSOLES[played.category]
             val minutes = runCatching { Duration.parse(played.playDuration).toMinutes() }.getOrDefault(0)
             if (played.titleId.isEmpty() || minutes !in 1..Int.MAX_VALUE) return null
             return PlayStationReport.Title(
                 titleId = played.titleId,
                 name = played.name,
-                platform = platform,
+                platform = console ?: if (played.titleId.startsWith("PPSA")) "PS5" else "PS4",
                 minutes = minutes.toInt(),
                 firstPlayed = localDate(played.firstPlayedDateTime, zone),
                 lastPlayed = localDate(played.lastPlayedDateTime, zone),
+                unlabelled = console == null,
             )
         }
 
