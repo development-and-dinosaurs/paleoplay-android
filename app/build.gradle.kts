@@ -15,8 +15,8 @@ android {
         applicationId = "uk.co.developmentanddinosaurs.paleoplay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.0"
+        versionCode = 9
+        versionName = "0.5.1"
     }
 
     signingConfigs {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer. This phone's Museum key must not be copied to another phone. -->
+<!-- Android 12 and newer. This device's Museum key must not be copied to another device. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="museum.xml" />

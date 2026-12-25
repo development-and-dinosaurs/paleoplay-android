@@ -7,7 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import java.time.LocalDate
 
-/** Connects this phone to its owner's Museum account and sends their playtime there. */
+/** Connects this device to its owner's Museum account and sends their playtime there. */
 class MuseumSync(private val context: Context, private val api: MuseumApi = MuseumApi()) {
     // Kept apart from the other settings because backups leave this file out.
     private val prefs = context.getSharedPreferences("museum", Context.MODE_PRIVATE)
@@ -88,7 +88,7 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
         } catch (e: MuseumDisconnectedException) {
             // Unless the owner has reconnected in the meantime.
             if (token == key) prefs.edit().clear().apply()
-            Result("Museum disconnected this phone. Connect it again to keep syncing")
+            Result("Museum disconnected this device. Connect it again to keep syncing")
         } catch (e: Exception) {
             Result("Museum sync failed: ${e.message ?: "no connection"}", retry = true)
         }

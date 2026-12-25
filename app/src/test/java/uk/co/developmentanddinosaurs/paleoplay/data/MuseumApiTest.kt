@@ -22,7 +22,7 @@ class MuseumApiTest {
     fun attemptsAreUniqueAndFitTheLink() {
         val a = MuseumApi.newAttempt()
         assertNotEquals(a, MuseumApi.newAttempt())
-        assertTrue(Regex("https://m/connect-phone\\?challenge=[\\w-]{43}&state=[\\w-]{16,64}").matches(MuseumApi("https://m").connectUrl(a)))
+        assertTrue(Regex("https://m/connect-device\\?challenge=[\\w-]{43}&state=[\\w-]{16,64}").matches(MuseumApi("https://m").connectUrl(a)))
     }
 
     /** Needs a Museum test server in MUSEUM_TEST_URL and a signed-in session in MUSEUM_TEST_SESSION. */

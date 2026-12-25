@@ -169,7 +169,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     museumBusy = false,
-                    museumMessage = if (told) null else "Disconnected here. Remove this phone in Museum's settings too",
+                    museumMessage = if (told) null else "Disconnected here. Remove this device in Museum's settings too",
                 )
             }
             refresh()
