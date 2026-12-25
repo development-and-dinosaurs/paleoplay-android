@@ -55,6 +55,8 @@ fun PaleoplayScreen(
     onRequestUsageAccess: () -> Unit,
     onRequestMediaAccess: () -> Unit,
     onRequestIgnoreBatteryOptimizations: () -> Unit,
+    onConnectMuseum: () -> Unit,
+    onDisconnectMuseum: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -98,6 +100,8 @@ fun PaleoplayScreen(
                     onRequestUsageAccess = onRequestUsageAccess,
                     onRequestMediaAccess = onRequestMediaAccess,
                     onRequestIgnoreBatteryOptimizations = onRequestIgnoreBatteryOptimizations,
+                    onConnectMuseum = onConnectMuseum,
+                    onDisconnectMuseum = onDisconnectMuseum,
                     onConnectDrive = onConnectDrive,
                     onDisconnectDrive = onDisconnectDrive,
                     onToggleAutoExport = onToggleAutoExport,
@@ -143,6 +147,8 @@ private fun SetupCard(
     onRequestUsageAccess: () -> Unit,
     onRequestMediaAccess: () -> Unit,
     onRequestIgnoreBatteryOptimizations: () -> Unit,
+    onConnectMuseum: () -> Unit,
+    onDisconnectMuseum: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -165,16 +171,59 @@ private fun SetupCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
+                        imageVector = if (state.museumConnected) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                        contentDescription = null,
+                        tint = if (state.museumConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column {
+                        Text("Museum", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            if (state.museumConnected) "Sending playtime to @${state.museumUsername}"
+                            else "Connect to send playtime to your game log",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        state.museumMessage?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                if (state.museumBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else if (state.museumConnected) {
+                    TextButton(onClick = onDisconnectMuseum) { Text("Disconnect") }
+                } else {
+                    OutlinedButton(onClick = onConnectMuseum) { Text("Connect") }
+                }
+            }
+
+            HorizontalDivider()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
                         imageVector = if (state.driveConnected) Icons.Default.CloudDone else Icons.Default.CloudOff,
                         contentDescription = null,
-                        tint = if (state.driveConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        tint = if (state.driveConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Column {
                         Text("Google Drive", style = MaterialTheme.typography.bodyLarge)
                         Text(
                             state.driveStatusMessage
                                 ?: if (state.driveConnected) "Uploads to GamelogUsage & GamelogScreenshots"
-                                else "Connect to sync playtime & screenshots",
+                                else "Optional, for a Paleoplay site of your own",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -198,14 +247,17 @@ private fun SetupCard(
 
             HorizontalDivider()
 
-            PermissionRow(
-                title = "Photos Access",
-                subtitle = if (state.hasMediaAccess) "Granted" else "Required to filter game screenshots",
-                granted = state.hasMediaAccess,
-                onGrant = onRequestMediaAccess,
-            )
+            // Museum doesn't take screenshots from the app, so it doesn't need to see photos.
+            if (state.driveConnected || state.screenshotsFolderName != null) {
+                PermissionRow(
+                    title = "Photos Access",
+                    subtitle = if (state.hasMediaAccess) "Granted" else "Required to filter game screenshots",
+                    granted = state.hasMediaAccess,
+                    onGrant = onRequestMediaAccess,
+                )
 
-            HorizontalDivider()
+                HorizontalDivider()
+            }
 
             PermissionRow(
                 title = "Background Battery",
@@ -229,7 +281,7 @@ private fun SetupCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Nightly Auto-Sync", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        state.nextScheduledSyncText ?: "Uploads playtime & game screenshots around 01:00",
+                        state.nextScheduledSyncText ?: "Syncs around 01:00",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -294,7 +346,7 @@ private fun ExportCard(
     onExportUsageNow: () -> Unit,
     onSyncScreenshotsNow: () -> Unit,
 ) {
-    val canUploadUsage = state.hasUsageAccess && (state.driveConnected || state.exportFolderName != null) && !state.isExporting
+    val canUploadUsage = state.hasUsageAccess && (state.museumConnected || state.driveConnected || state.exportFolderName != null) && !state.isExporting
     val canUploadShots = state.hasMediaAccess && (state.driveConnected || state.screenshotsFolderName != null) && !state.isSyncingScreenshots
 
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -317,7 +369,7 @@ private fun ExportCard(
                 if (state.isExporting) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Upload Playtime (Last 30 Days)")
+                    Text("Upload Playtime")
                 }
             }
 
@@ -329,15 +381,17 @@ private fun ExportCard(
                 )
             }
 
-            OutlinedButton(
-                onClick = onSyncScreenshotsNow,
-                enabled = canUploadShots,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (state.isSyncingScreenshots) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Text("Upload Game Screenshots (Last 14 Days)")
+            if (state.driveConnected || state.screenshotsFolderName != null) {
+                OutlinedButton(
+                    onClick = onSyncScreenshotsNow,
+                    enabled = canUploadShots,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (state.isSyncingScreenshots) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text("Upload Game Screenshots (Last 14 Days)")
+                    }
                 }
             }
 
