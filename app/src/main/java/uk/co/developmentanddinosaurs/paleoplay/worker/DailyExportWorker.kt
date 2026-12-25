@@ -15,6 +15,7 @@ import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuthResult
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
 import uk.co.developmentanddinosaurs.paleoplay.data.MuseumSync
 import uk.co.developmentanddinosaurs.paleoplay.data.NintendoSync
+import uk.co.developmentanddinosaurs.paleoplay.data.PlayStationSync
 import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
@@ -46,6 +47,12 @@ class DailyExportWorker(
         val nintendo = NintendoSync(applicationContext, museum)
         if (museum.isConnected && nintendo.isConnected) {
             val result = nintendo.send()
+            summaryParts.add(result.message)
+            shouldRetry = shouldRetry || result.retry
+        }
+        val playStation = PlayStationSync(applicationContext, museum)
+        if (museum.isConnected && playStation.isConnected) {
+            val result = playStation.send()
             summaryParts.add(result.message)
             shouldRetry = shouldRetry || result.retry
         }

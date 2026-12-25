@@ -95,10 +95,15 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
     }
 
     /** Sends what was read from a Nintendo account. Throws if it can't. */
-    fun sendNintendo(report: NintendoReport) {
+    fun sendNintendo(report: NintendoReport) = withKey { api.sendNintendo(it, report) }
+
+    /** Sends what was read from a PlayStation account. Throws if it can't. */
+    fun sendPlayStation(report: PlayStationReport) = withKey { api.sendPlayStation(it, report) }
+
+    private fun withKey(send: (String) -> Unit) {
         val key = token ?: throw MuseumDisconnectedException()
         try {
-            api.sendNintendo(key, report)
+            send(key)
         } catch (e: MuseumDisconnectedException) {
             if (token == key) forget()
             throw e
@@ -108,6 +113,7 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
     private fun forget() {
         prefs.edit().clear().apply()
         NintendoSync.forget(context)
+        PlayStationSync.forget(context)
     }
 
     // Android makes a different one for each app, and keeps it if the app is reinstalled.

@@ -52,6 +52,10 @@ class MuseumApi(private val baseUrl: String = "https://museum.rexremix.games") {
         send("POST", "/api/device/nintendo", token, json.encodeToString(report))
     }
 
+    fun sendPlayStation(token: String, report: PlayStationReport) {
+        send("POST", "/api/device/playstation", token, json.encodeToString(report))
+    }
+
     fun disconnect(token: String) {
         send("DELETE", "/api/device", token, null)
     }
