@@ -11,7 +11,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
-/** Museum no longer accepts this phone's key, because its owner disconnected it. */
+/** Museum no longer accepts this device's key, because its owner disconnected it. */
 class MuseumDisconnectedException : IOException("Disconnected from Museum")
 
 /** Talks to Museum. Has no Android dependencies, so unit tests can run it against a real server. */
@@ -35,9 +35,9 @@ class MuseumApi(private val baseUrl: String = "https://museum.rexremix.games") {
     @Serializable
     private data class ErrorBody(val error: String = "")
 
-    /** The page where the owner agrees to connect this phone. */
+    /** The page where the owner agrees to connect this device. */
     fun connectUrl(attempt: Attempt): String =
-        "$baseUrl/connect-phone?challenge=${attempt.challenge}&state=${URLEncoder.encode(attempt.state, "UTF-8")}"
+        "$baseUrl/connect-device?challenge=${attempt.challenge}&state=${URLEncoder.encode(attempt.state, "UTF-8")}"
 
     fun connect(code: String, attempt: Attempt, deviceId: String, name: String): Connection =
         json.decodeFromString(
