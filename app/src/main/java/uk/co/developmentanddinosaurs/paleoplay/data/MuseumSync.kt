@@ -1,0 +1,117 @@
+package uk.co.developmentanddinosaurs.paleoplay.data
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import java.time.LocalDate
+
+/** Connects this phone to its owner's Museum account and sends their playtime there. */
+class MuseumSync(private val context: Context, private val api: MuseumApi = MuseumApi()) {
+    // Kept apart from the other settings because backups leave this file out.
+    private val prefs = context.getSharedPreferences("museum", Context.MODE_PRIVATE)
+
+    data class Result(val message: String, val retry: Boolean = false)
+
+    val username: String?
+        get() = prefs.getString(KEY_USERNAME, null)
+
+    val isConnected: Boolean
+        get() = token != null
+
+    private val token: String?
+        get() = prefs.getString(KEY_TOKEN, null)
+
+    /** Starts connecting, and returns the page to open in the browser. */
+    fun startConnecting(): Uri {
+        val attempt = MuseumApi.newAttempt()
+        // Saved because Android may close the app while the browser is open.
+        prefs.edit().putString(KEY_VERIFIER, attempt.verifier).putString(KEY_STATE, attempt.state).apply()
+        return Uri.parse(api.connectUrl(attempt))
+    }
+
+    /** Finishes connecting with the link Museum sent back. Throws if it can't. */
+    fun finishConnecting(link: Uri) {
+        val verifier = prefs.getString(KEY_VERIFIER, null)
+        val state = prefs.getString(KEY_STATE, null)
+        val code = link.getQueryParameter("code")
+        // Any app or site can open this link, so only accept the reply to our own request.
+        if (verifier == null || state == null || code == null || link.getQueryParameter("state") != state) {
+            error("That link has expired, so connect again")
+        }
+        prefs.edit().remove(KEY_VERIFIER).remove(KEY_STATE).apply()
+        val connection = api.connect(code, MuseumApi.Attempt(verifier, state), deviceId(), deviceName())
+        prefs.edit()
+            .putString(KEY_TOKEN, connection.token)
+            .putString(KEY_USERNAME, connection.username)
+            .remove(KEY_HISTORY_SENT)
+            .apply()
+    }
+
+    /** Forgets the account here even if Museum can't be reached. Returns whether Museum was told. */
+    fun disconnect(): Boolean {
+        val old = token ?: return true
+        prefs.edit().clear().apply()
+        return try {
+            api.disconnect(old)
+            true
+        } catch (_: MuseumDisconnectedException) {
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Sends recent days. The first sync after connecting goes back as far as Android remembers. */
+    fun sendRecent(store: PreferencesStore, includeToday: Boolean): Result = synchronized(lock) {
+        val key = token ?: return Result("Not connected to Museum")
+        if (!UsageCollector.hasUsageAccessPermission(context)) {
+            return Result("Museum needs Usage Access")
+        }
+        try {
+            val today = LocalDate.now()
+            val daysBack = if (prefs.getBoolean(KEY_HISTORY_SENT, false)) 7 else 30
+            val days = (daysBack downTo (if (includeToday) 0 else 1))
+                .map {
+                    UsageCollector.collectForDate(
+                        context = context,
+                        date = today.minusDays(it.toLong()),
+                        includedPackages = store.getCustomIncludedPackages(),
+                        excludedPackages = store.getExcludedPackages(),
+                    )
+                }
+                .filter { it.games.isNotEmpty() }
+            api.sendPlaytime(key, days)
+            prefs.edit().putBoolean(KEY_HISTORY_SENT, true).apply()
+            Result("Museum: sent ${days.size} day(s), ${days.sumOf { d -> d.games.sumOf { it.minutes } }}m")
+        } catch (e: MuseumDisconnectedException) {
+            // Unless the owner has reconnected in the meantime.
+            if (token == key) prefs.edit().clear().apply()
+            Result("Museum disconnected this phone. Connect it again to keep syncing")
+        } catch (e: Exception) {
+            Result("Museum sync failed: ${e.message ?: "no connection"}", retry = true)
+        }
+    }
+
+    // Android makes a different one for each app, and keeps it if the app is reinstalled.
+    @SuppressLint("HardwareIds")
+    private fun deviceId(): String =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+
+    // The model rather than the name its owner gave it, which often includes their own.
+    private fun deviceName(): String {
+        val maker = Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }
+        val model = Build.MODEL.orEmpty()
+        return if (model.startsWith(maker, ignoreCase = true)) model else "$maker $model".trim()
+    }
+
+    private companion object {
+        val lock = Any()
+        const val KEY_TOKEN = "token"
+        const val KEY_USERNAME = "username"
+        const val KEY_VERIFIER = "verifier"
+        const val KEY_STATE = "state"
+        const val KEY_HISTORY_SENT = "history_sent"
+    }
+}

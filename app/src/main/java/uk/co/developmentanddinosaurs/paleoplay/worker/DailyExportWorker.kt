@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuth
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuthResult
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
+import uk.co.developmentanddinosaurs.paleoplay.data.MuseumSync
 import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
@@ -34,6 +35,13 @@ class DailyExportWorker(
         val store = PreferencesStore(applicationContext)
         var shouldRetry = false
         val summaryParts = mutableListOf<String>()
+
+        val museum = MuseumSync(applicationContext)
+        if (museum.isConnected) {
+            val result = museum.sendRecent(store, includeToday = false)
+            summaryParts.add(result.message)
+            shouldRetry = result.retry
+        }
 
         if (store.isDriveConnected()) {
             when (val auth = DriveAuth.authorize(applicationContext)) {

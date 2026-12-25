@@ -14,6 +14,7 @@ import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuthResult
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
 import uk.co.developmentanddinosaurs.paleoplay.data.GameUsageEntry
 import uk.co.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
+import uk.co.developmentanddinosaurs.paleoplay.data.MuseumSync
 import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageCollector
@@ -31,6 +32,10 @@ data class MainUiState(
     val hasUsageAccess: Boolean = false,
     val hasMediaAccess: Boolean = false,
     val isIgnoringBatteryOptimizations: Boolean = true,
+    val museumConnected: Boolean = false,
+    val museumUsername: String? = null,
+    val museumBusy: Boolean = false,
+    val museumMessage: String? = null,
     val driveConnected: Boolean = false,
     val driveStatusMessage: String? = null,
     val exportFolderName: String? = null,
@@ -52,6 +57,7 @@ data class MainUiState(
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = PreferencesStore(application)
+    private val museum = MuseumSync(application)
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -77,6 +83,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 hasUsageAccess = hasAccess,
                 hasMediaAccess = hasMedia,
                 isIgnoringBatteryOptimizations = ignoringBattery,
+                museumConnected = museum.isConnected,
+                museumUsername = museum.username,
                 driveConnected = store.isDriveConnected(),
                 exportFolderName = folderName,
                 screenshotsFolderName = shotsFolderName,
@@ -130,6 +138,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     yesterdayGames = yesterdayExport.games,
                 )
             }
+        }
+    }
+
+    fun startConnectingMuseum(): Uri = museum.startConnecting()
+
+    fun showMuseumMessage(message: String) {
+        _uiState.update { it.copy(museumMessage = message) }
+    }
+
+    fun finishConnectingMuseum(link: Uri) {
+        _uiState.update { it.copy(museumBusy = true, museumMessage = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val message = try {
+                museum.finishConnecting(link)
+                if (store.isAutoExportEnabled()) DailyExportWorker.schedule(getApplication())
+                museum.sendRecent(store, includeToday = true).message
+            } catch (e: Exception) {
+                "Couldn't connect: ${e.message ?: "no connection"}"
+            }
+            _uiState.update { it.copy(museumBusy = false, museumMessage = message) }
+            refresh()
+        }
+    }
+
+    fun disconnectMuseum() {
+        _uiState.update { it.copy(museumBusy = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val told = museum.disconnect()
+            _uiState.update {
+                it.copy(
+                    museumBusy = false,
+                    museumMessage = if (told) null else "Disconnected here. Remove this phone in Museum's settings too",
+                )
+            }
+            refresh()
         }
     }
 
@@ -209,7 +252,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoExport(enabled: Boolean) {
         val ctx = getApplication<Application>()
         store.setAutoExportEnabled(enabled)
-        if (enabled && (store.isDriveConnected() || store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
+        if (enabled && (museum.isConnected || store.isDriveConnected() || store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null)) {
             DailyExportWorker.schedule(ctx, replaceExisting = true)
         } else {
             DailyExportWorker.cancel(ctx)
@@ -246,11 +289,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         val useDrive = store.isDriveConnected()
         val treeUri = store.getExportTreeUri()
-        if (!useDrive && treeUri == null) return
+        if (!museum.isConnected && !useDrive && treeUri == null) return
 
         _uiState.update { it.copy(isExporting = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val summary = if (useDrive) {
+            val museumSummary = if (museum.isConnected) {
+                museum.sendRecent(store, includeToday = _uiState.value.includeToday).message
+            } else {
+                null
+            }
+            val otherSummary = if (useDrive) {
                 when (val auth = DriveAuth.authorize(ctx)) {
                     is DriveAuthResult.Authorized -> {
                         val res = DriveUploader.uploadRecentUsage(
@@ -273,10 +321,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     is DriveAuthResult.Error -> "Drive auth failed: ${auth.message}"
                 }
-            } else {
+            } else if (treeUri != null) {
                 val res = UsageExporter.exportRecentDays(
                     context = ctx,
-                    treeUri = treeUri!!,
+                    treeUri = treeUri,
                     daysBack = daysBack,
                     includeToday = _uiState.value.includeToday,
                     includedPackages = store.getCustomIncludedPackages(),
@@ -287,10 +335,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "Exported ${res.filesWritten} day(s), ${res.totalMinutes}m locally (${res.exportedAtIso.take(16).replace('T', ' ')} UTC)"
                 }
+            } else {
+                null
             }
 
+            val summary = listOfNotNull(museumSummary, otherSummary).joinToString("\n")
             store.setLastExportSummary(summary)
-            _uiState.update { it.copy(isExporting = false, lastExportSummary = summary) }
+            _uiState.update {
+                it.copy(
+                    isExporting = false,
+                    lastExportSummary = summary,
+                    museumConnected = museum.isConnected,
+                    museumUsername = museum.username,
+                )
+            }
         }
     }
 

@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleMuseumLink(intent)
         setContent {
             val darkTheme = isSystemInDarkTheme()
             val colorScheme = when {
@@ -71,6 +72,8 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                         }
                     },
+                    onConnectMuseum = { openMuseum(viewModel.startConnectingMuseum()) },
+                    onDisconnectMuseum = viewModel::disconnectMuseum,
                     onConnectDrive = { viewModel.connectGoogleDrive(launchConsent) },
                     onDisconnectDrive = viewModel::disconnectGoogleDrive,
                     onToggleAutoExport = viewModel::setAutoExport,
@@ -83,6 +86,21 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleMuseumLink(intent)
+    }
+
+    private fun handleMuseumLink(intent: Intent?) {
+        val link = intent?.data ?: return
+        if (link.scheme == "rexremix-museum") viewModel.finishConnectingMuseum(link)
+    }
+
+    private fun openMuseum(page: Uri) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
+            .onFailure { viewModel.showMuseumMessage("Install a web browser to connect Museum") }
     }
 
     override fun onResume() {
