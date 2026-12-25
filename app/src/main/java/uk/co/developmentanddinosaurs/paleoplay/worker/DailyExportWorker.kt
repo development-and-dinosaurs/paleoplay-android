@@ -19,6 +19,7 @@ import uk.co.developmentanddinosaurs.paleoplay.data.PlayStationSync
 import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
+import uk.co.developmentanddinosaurs.paleoplay.data.XboxSync
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -53,6 +54,12 @@ class DailyExportWorker(
         val playStation = PlayStationSync(applicationContext, museum)
         if (museum.isConnected && playStation.isConnected) {
             val result = playStation.send()
+            summaryParts.add(result.message)
+            shouldRetry = shouldRetry || result.retry
+        }
+        val xbox = XboxSync(applicationContext, museum)
+        if (museum.isConnected && xbox.isConnected) {
+            val result = xbox.send()
             summaryParts.add(result.message)
             shouldRetry = shouldRetry || result.retry
         }

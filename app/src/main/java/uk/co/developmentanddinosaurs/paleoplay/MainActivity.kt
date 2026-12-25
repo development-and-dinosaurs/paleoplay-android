@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
                     onDisconnectNintendo = viewModel::disconnectNintendo,
                     onConnectPlayStation = { openPlayStation(viewModel.startConnectingPlayStation()) },
                     onDisconnectPlayStation = viewModel::disconnectPlayStation,
+                    onConnectXbox = { viewModel.connectXbox(::openXbox) },
+                    onDisconnectXbox = viewModel::disconnectXbox,
                     onConnectDrive = { viewModel.connectGoogleDrive(launchConsent) },
                     onDisconnectDrive = viewModel::disconnectGoogleDrive,
                     onToggleAutoExport = viewModel::setAutoExport,
@@ -121,6 +123,11 @@ class MainActivity : ComponentActivity() {
     private fun openPlayStation(page: Uri) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
             .onFailure { viewModel.showPlayStationMessage("Install a web browser to connect PlayStation") }
+    }
+
+    private fun openXbox(page: Uri) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
+            .onFailure { viewModel.showXboxMessage("Install a web browser to connect Xbox") }
     }
 
     override fun onResume() {

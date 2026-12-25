@@ -63,6 +63,8 @@ fun PaleoplayScreen(
     onDisconnectNintendo: () -> Unit,
     onConnectPlayStation: () -> Unit,
     onDisconnectPlayStation: () -> Unit,
+    onConnectXbox: () -> Unit,
+    onDisconnectXbox: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -112,6 +114,8 @@ fun PaleoplayScreen(
                     onDisconnectNintendo = onDisconnectNintendo,
                     onConnectPlayStation = onConnectPlayStation,
                     onDisconnectPlayStation = onDisconnectPlayStation,
+                    onConnectXbox = onConnectXbox,
+                    onDisconnectXbox = onDisconnectXbox,
                     onConnectDrive = onConnectDrive,
                     onDisconnectDrive = onDisconnectDrive,
                     onToggleAutoExport = onToggleAutoExport,
@@ -163,6 +167,8 @@ private fun SetupCard(
     onDisconnectNintendo: () -> Unit,
     onConnectPlayStation: () -> Unit,
     onDisconnectPlayStation: () -> Unit,
+    onConnectXbox: () -> Unit,
+    onDisconnectXbox: () -> Unit,
     onConnectDrive: () -> Unit,
     onDisconnectDrive: () -> Unit,
     onToggleAutoExport: (Boolean) -> Unit,
@@ -237,6 +243,17 @@ private fun SetupCard(
                     warning = PLAYSTATION_WARNING,
                     onConnect = onConnectPlayStation,
                     onDisconnect = onDisconnectPlayStation,
+                )
+                HorizontalDivider()
+                UnofficialRow(
+                    name = "Xbox (unofficial)",
+                    connected = state.xboxConnected,
+                    busy = state.xboxBusy,
+                    message = state.xboxMessage,
+                    warningTitle = "This could put your Microsoft account at risk",
+                    warning = XBOX_WARNING,
+                    onConnect = onConnectXbox,
+                    onDisconnect = onDisconnectXbox,
                 )
             }
 
@@ -353,6 +370,16 @@ private val PLAYSTATION_WARNING = listOf(
     "Museum gets your PS4 and PS5 games, playtime, when you first and last played each one, and your trophies, including PS3 and PS Vita ones. That may include games you've hidden on PlayStation, though not from your trophy list. It doesn't get the key.",
     "If your device asks which app to open after you sign in, choose Paleoplay. You may have to sign in again every couple of months.",
     "This app isn't made or approved by Sony, and it may stop working at any time.",
+)
+
+private val XBOX_WARNING = listOf(
+    "Microsoft doesn't offer an open way for other apps to read your play history. This signs in with a registration shared by OpenXbox, an open source project, so Microsoft's page will name \"OpenXbox WebAPI\".",
+    "That may break Microsoft's terms. Microsoft can suspend accounts that break them, and you could lose access to your games and anything else on that account, such as email.",
+    "You sign in on Microsoft's website, so this app never sees your password. It keeps a sign-in key, encrypted, on this device. The key also covers your Xbox profile, friends and messages, but the app doesn't read those.",
+    "Museum gets your Xbox and PC games, achievements, when you last played each one, and playtime where Xbox has it. Xbox 360 games have no playtime. It doesn't get the key.",
+    "If you also use Steam, connect that to Museum first, so games on both aren't counted twice.",
+    "After you sign in, come back to this app, even if the page is still loading.",
+    "This app isn't made or approved by Microsoft or OpenXbox, and it may stop working at any time.",
 )
 
 @Composable
@@ -476,7 +503,7 @@ private fun ExportCard(
     onSyncScreenshotsNow: () -> Unit,
 ) {
     val hasUsageTarget = state.museumConnected || state.driveConnected || state.exportFolderName != null
-    val canUploadUsage = (state.hasUsageAccess && hasUsageTarget || state.nintendoConnected || state.playStationConnected) && !state.isExporting
+    val canUploadUsage = (state.hasUsageAccess && hasUsageTarget || state.nintendoConnected || state.playStationConnected || state.xboxConnected) && !state.isExporting
     val canUploadShots = state.hasMediaAccess && (state.driveConnected || state.screenshotsFolderName != null) && !state.isSyncingScreenshots
 
     Card(modifier = Modifier.fillMaxWidth()) {

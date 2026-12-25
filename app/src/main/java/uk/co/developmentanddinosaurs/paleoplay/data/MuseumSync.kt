@@ -103,6 +103,9 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
     /** Sends trophies, and returns what else Museum wants. Throws if it can't. */
     fun sendTrophies(report: TrophyReport): MuseumApi.TrophiesWanted = withKey { api.sendTrophies(it, report) }
 
+    /** Sends what was read from an Xbox account, and returns what else Museum wants. Throws if it can't. */
+    fun sendXbox(report: XboxReport): MuseumApi.AchievementsWanted = withKey { api.sendXbox(it, report) }
+
     private fun <T> withKey(send: (String) -> T): T {
         val key = token ?: throw MuseumDisconnectedException()
         return try {
@@ -117,6 +120,7 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
         prefs.edit().clear().apply()
         NintendoSync.forget(context)
         PlayStationSync.forget(context)
+        XboxSync.forget(context)
     }
 
     // Android makes a different one for each app, and keeps it if the app is reinstalled.

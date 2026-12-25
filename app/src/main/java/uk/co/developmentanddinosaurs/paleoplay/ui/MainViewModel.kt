@@ -23,6 +23,9 @@ import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageCollector
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
+import uk.co.developmentanddinosaurs.paleoplay.data.XboxApi
+import uk.co.developmentanddinosaurs.paleoplay.data.XboxSignedOutException
+import uk.co.developmentanddinosaurs.paleoplay.data.XboxSync
 import uk.co.developmentanddinosaurs.paleoplay.worker.DailyExportWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
 
 data class MainUiState(
@@ -46,6 +51,9 @@ data class MainUiState(
     val playStationConnected: Boolean = false,
     val playStationBusy: Boolean = false,
     val playStationMessage: String? = null,
+    val xboxConnected: Boolean = false,
+    val xboxBusy: Boolean = false,
+    val xboxMessage: String? = null,
     val driveConnected: Boolean = false,
     val driveStatusMessage: String? = null,
     val exportFolderName: String? = null,
@@ -70,6 +78,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val museum = MuseumSync(application)
     private val nintendo = NintendoSync(application, museum)
     private val playStation = PlayStationSync(application, museum)
+    private val xbox = XboxSync(application, museum)
+    private var xboxSignIn: XboxSync.SignIn? = null
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -99,6 +109,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 museumUsername = museum.username,
                 nintendoConnected = nintendo.isConnected,
                 playStationConnected = playStation.isConnected,
+                xboxConnected = xbox.isConnected,
                 driveConnected = store.isDriveConnected(),
                 exportFolderName = folderName,
                 screenshotsFolderName = shotsFolderName,
@@ -246,6 +257,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(playStationConnected = false, playStationMessage = null) }
     }
 
+    /** Opens Microsoft's sign-in page, then waits for the browser to come back from it. */
+    fun connectXbox(open: (Uri) -> Unit) {
+        xboxSignIn?.close() // an earlier try that was never finished
+        xboxSignIn = null
+        viewModelScope.launch {
+            val signIn = try {
+                withContext(Dispatchers.IO) { xbox.startConnecting() }
+            } catch (e: IOException) {
+                showXboxMessage("Couldn't start signing in, as another app is using port ${XboxApi.REDIRECT_PORT}")
+                return@launch
+            }
+            xboxSignIn = signIn
+            showXboxMessage("Waiting for you to sign in")
+            open(signIn.page)
+            val message = withContext(Dispatchers.IO) {
+                try {
+                    val code = signIn.use { it.await() }
+                    _uiState.update { it.copy(xboxBusy = true, xboxMessage = null) }
+                    signIn.finish(code)
+                    if (store.isAutoExportEnabled()) DailyExportWorker.schedule(getApplication())
+                    xbox.send().message
+                } catch (e: XboxSignedOutException) {
+                    "Microsoft didn't accept that sign-in, so try again"
+                } catch (e: Exception) {
+                    "Couldn't connect: ${e.message ?: "no connection"}"
+                }
+            }
+            if (xboxSignIn !== signIn) return@launch // another try has replaced this one
+            xboxSignIn = null
+            _uiState.update { it.copy(xboxBusy = false, xboxMessage = message) }
+            refresh()
+        }
+    }
+
+    fun showXboxMessage(message: String) {
+        _uiState.update { it.copy(xboxMessage = message) }
+    }
+
+    fun disconnectXbox() {
+        xbox.disconnect()
+        _uiState.update { it.copy(xboxConnected = false, xboxMessage = null) }
+    }
+
+    override fun onCleared() {
+        xboxSignIn?.close()
+    }
+
     fun connectGoogleDrive(onNeedsConsent: (IntentSender) -> Unit) {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
@@ -370,6 +428,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val nintendoSummary = if (museum.isConnected && nintendo.isConnected) nintendo.send().message else null
             val playStationSummary = if (museum.isConnected && playStation.isConnected) playStation.send().message else null
+            val xboxSummary = if (museum.isConnected && xbox.isConnected) xbox.send().message else null
             val otherSummary = if (useDrive) {
                 when (val auth = DriveAuth.authorize(ctx)) {
                     is DriveAuthResult.Authorized -> {
@@ -411,7 +470,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
 
-            val summary = listOfNotNull(museumSummary, nintendoSummary, playStationSummary, otherSummary).joinToString("\n")
+            val summary = listOfNotNull(museumSummary, nintendoSummary, playStationSummary, xboxSummary, otherSummary).joinToString("\n")
             store.setLastExportSummary(summary)
             _uiState.update {
                 it.copy(
@@ -421,6 +480,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     museumUsername = museum.username,
                     nintendoConnected = nintendo.isConnected,
                     playStationConnected = playStation.isConnected,
+                    xboxConnected = xbox.isConnected,
                 )
             }
         }

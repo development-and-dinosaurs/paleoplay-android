@@ -63,6 +63,13 @@ class MuseumApi(private val baseUrl: String = "https://museum.rexremix.games") {
     fun sendTrophies(token: String, report: TrophyReport): TrophiesWanted =
         json.decodeFromString(send("POST", "/api/device/playstation/trophies", token, json.encodeToString(report)))
 
+    /** The games Museum wants the achievements of. */
+    @Serializable
+    data class AchievementsWanted(val wanted: List<String> = emptyList())
+
+    fun sendXbox(token: String, report: XboxReport): AchievementsWanted =
+        json.decodeFromString(send("POST", "/api/device/xbox", token, json.encodeToString(report)))
+
     fun disconnect(token: String) {
         send("DELETE", "/api/device", token, null)
     }

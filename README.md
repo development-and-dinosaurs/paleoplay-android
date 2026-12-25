@@ -54,6 +54,16 @@ You sign in on Sony's website, so the app never sees your password. The sign-in 
 
 How Sony's service works was learnt from [psn-api](https://github.com/achievements-app/psn-api) and [PSNAWP](https://github.com/isFakeAccount/psnawp) (both MIT).
 
+### Xbox (unofficial)
+
+The app can also send your Xbox and PC games to Museum: achievements, when you last played each one, and total time where Xbox has it, which it doesn't for the Xbox 360. It's off unless you turn it on.
+
+**This could put your Microsoft account at risk.** Microsoft has no open way for other apps to read play history, so this signs in with the registration that [OpenXbox](https://github.com/OpenXbox/xbox-webapi-python) shares in its library. That may break Microsoft's terms, and Microsoft can suspend accounts that do. It can also stop working at any time. This app isn't made or approved by Microsoft or OpenXbox.
+
+You sign in on Microsoft's website, so the app never sees your password. The sign-in key it gets back is encrypted, left out of backups and never sent to Museum. Come back to the app after you sign in, even if the page is still loading.
+
+Microsoft's games on Steam tell Xbox about the same play, so connect Steam to Museum first if you use it.
+
 ## Setup for your own Paleoplay site
 1. Download `paleoplay-android.apk` from GitHub Releases (or the latest Actions build artifact) and install it.
 2. Open **Paleoplay**, tap **Grant** to enable Usage Access, and **Choose** a folder on your device (e.g. `Documents/PaleoplayUsage`).
