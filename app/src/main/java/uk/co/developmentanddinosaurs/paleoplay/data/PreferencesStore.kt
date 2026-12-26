@@ -2,6 +2,8 @@ package uk.co.developmentanddinosaurs.paleoplay.data
 
 import android.content.Context
 import android.net.Uri
+import uk.co.developmentanddinosaurs.paleoplay.worker.SyncTimes
+import java.time.LocalDate
 
 class PreferencesStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -80,7 +82,39 @@ class PreferencesStore(context: Context) {
         prefs.edit().putString(KEY_LAST_BACKGROUND_SYNC_SUMMARY, summary).apply()
     }
 
+    /** When a sync last finished without anything to try again. */
+    fun getLastSyncMs(): Long = prefs.getLong(KEY_LAST_SYNC_MS, 0L)
+
+    fun setLastSyncMs(ms: Long) {
+        prefs.edit().putLong(KEY_LAST_SYNC_MS, ms).apply()
+    }
+
+    internal fun getDailySync(): SyncTimes.Daily = SyncTimes.Daily(
+        date = prefs.getString(KEY_DAILY_DATE, null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+        tries = prefs.getInt(KEY_DAILY_TRIES, 0),
+        done = prefs.getBoolean(KEY_DAILY_DONE, false),
+    )
+
+    internal fun setDailySync(daily: SyncTimes.Daily) {
+        prefs.edit()
+            .putString(KEY_DAILY_DATE, daily.date?.toString())
+            .putInt(KEY_DAILY_TRIES, daily.tries)
+            .putBoolean(KEY_DAILY_DONE, daily.done)
+            .apply()
+    }
+
+    fun getScheduleVersion(): Int = prefs.getInt(KEY_SCHEDULE_VERSION, 1)
+
+    fun setScheduleVersion(version: Int) {
+        prefs.edit().putInt(KEY_SCHEDULE_VERSION, version).apply()
+    }
+
     companion object {
+        private const val KEY_LAST_SYNC_MS = "last_sync_ms"
+        private const val KEY_DAILY_DATE = "daily_sync_date"
+        private const val KEY_DAILY_TRIES = "daily_sync_tries"
+        private const val KEY_DAILY_DONE = "daily_sync_done"
+        private const val KEY_SCHEDULE_VERSION = "schedule_version"
         private const val PREFS_NAME = "paleoplay_prefs"
         private const val KEY_DRIVE_CONNECTED = "drive_connected"
         private const val KEY_EXPORT_URI = "export_tree_uri"

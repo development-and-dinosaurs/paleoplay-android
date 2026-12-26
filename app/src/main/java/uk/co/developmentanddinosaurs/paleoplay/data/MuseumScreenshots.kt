@@ -12,28 +12,38 @@ class MuseumScreenshots(private val context: Context, private val museum: Museum
     val isOn: Boolean
         get() = museum.isConnected && museum.sendsScreenshots
 
-    fun send(store: PreferencesStore): MuseumSync.Result = synchronized(lock) {
+    /**
+     * With [onlyIfChanged], does nothing if the device has the same screenshots as last time and
+     * Museum has dealt with them all, as reading every file is slow.
+     */
+    fun send(store: PreferencesStore, onlyIfChanged: Boolean = false): MuseumSync.Result = synchronized(lock) {
         if (!ScreenshotSyncer.hasMediaPermission(context)) {
             return MuseumSync.Result("Museum screenshots need Photos access")
         }
         try {
-            val files = ScreenshotSyncer.findRecentGameScreenshots(context, ScreenshotSyncer.trackedApps(context, store), DAYS_BACK)
+            val found = ScreenshotSyncer.findRecentGameScreenshots(context, ScreenshotSyncer.trackedApps(context, store), DAYS_BACK)
                 .filter { it.mimeType in SUPPORTED }
-                .mapNotNull { shot ->
-                    val date = ScreenshotSyncer.captureDate(shot.displayName) ?: return@mapNotNull null
-                    // It may have been deleted since it was listed.
-                    val hash = runCatching { context.contentResolver.openInputStream(shot.mediaUri)?.use(::sha256) }.getOrNull()
-                        ?: return@mapNotNull null
-                    ScreenshotUploader.Shot(hash, shot.matchedPackage, date.toString(), shot.mimeType) {
-                        context.contentResolver.openInputStream(shot.mediaUri)?.use { it.readBytes() }
-                    }
+            val names = found.map { "${it.mediaUri} ${it.uploadName}" }.toSet()
+            if (onlyIfChanged && museum.settledScreenshots.containsAll(names)) {
+                return MuseumSync.Result("Museum: no new screenshots")
+            }
+            val files = found.mapNotNull { shot ->
+                val date = ScreenshotSyncer.captureDate(shot.displayName) ?: return@mapNotNull null
+                // It may have been deleted since it was listed.
+                val hash = runCatching { context.contentResolver.openInputStream(shot.mediaUri)?.use(::sha256) }.getOrNull()
+                    ?: return@mapNotNull null
+                ScreenshotUploader.Shot(hash, shot.matchedPackage, date.toString(), shot.mimeType) {
+                    context.contentResolver.openInputStream(shot.mediaUri)?.use { it.readBytes() }
                 }
+            }
             val uploader = ScreenshotUploader(museum::wantedScreenshots, museum::sendScreenshot) { isOn }
-            MuseumSync.Result(uploader.send(files).message)
+            val outcome = uploader.send(files)
+            if (outcome.settled && files.size == found.size && isOn) museum.settledScreenshots = names
+            MuseumSync.Result(outcome.message)
         } catch (e: MuseumDisconnectedException) {
             MuseumSync.Result("Museum disconnected this device. Connect it again to keep syncing")
         } catch (e: MuseumRefusedException) {
-            // Such as having no space left. Trying again tonight won't help, but tomorrow might.
+            // Such as having no space left. Trying again straight away won't help.
             MuseumSync.Result("Museum screenshots stopped: ${e.message}")
         } catch (e: Exception) {
             MuseumSync.Result("Museum screenshots failed: ${e.message ?: "no connection"}", retry = true)
@@ -69,7 +79,12 @@ internal class ScreenshotUploader(
         val info = MuseumApi.ScreenshotInfo(hash, packageName, date)
     }
 
-    data class Outcome(val sent: Int, val refused: Int, val waiting: Int, val left: Int) {
+    /** Unread counts files that couldn't be opened, or weren't reached before this was turned off. */
+    data class Outcome(val sent: Int, val refused: Int, val waiting: Int, val left: Int, val unread: Int = 0) {
+        /** Whether there's nothing more to do for these screenshots. */
+        val settled: Boolean
+            get() = waiting == 0 && left == 0 && unread == 0
+
         val message: String
             get() = buildString {
                 append(if (sent == 0) "Museum: no new screenshots" else "Museum: sent $sent screenshot(s)")
@@ -93,6 +108,7 @@ internal class ScreenshotUploader(
         val queue = reply.wanted.mapNotNull(byHash::get)
         var sent = 0
         var refused = 0
+        var had = 0
         for (shot in queue.take(MAX_SENT)) {
             if (!stillOn()) break // turned off part way through
             val bytes = runCatching { shot.read() }.getOrNull() ?: continue
@@ -101,7 +117,7 @@ internal class ScreenshotUploader(
                 sent++
             } catch (e: MuseumRefusedException) {
                 when (e.status) {
-                    HttpURLConnection.HTTP_CONFLICT -> Unit // it got there another way
+                    HttpURLConnection.HTTP_CONFLICT -> had++ // it got there another way
                     HttpURLConnection.HTTP_BAD_REQUEST,
                     HttpURLConnection.HTTP_ENTITY_TOO_LARGE,
                     HttpURLConnection.HTTP_UNSUPPORTED_TYPE -> refused++
@@ -109,12 +125,13 @@ internal class ScreenshotUploader(
                 }
             }
         }
-        return Outcome(sent, refused, reply.waiting, (queue.size - MAX_SENT).coerceAtLeast(0))
+        val left = (queue.size - MAX_SENT).coerceAtLeast(0)
+        return Outcome(sent, refused, reply.waiting, left, unread = queue.size - left - sent - refused - had)
     }
 
     companion object {
         const val MAX_LISTED = 1000
-        const val MAX_SENT = 60 // Android stops nightly work that takes over 10 minutes
+        const val MAX_SENT = 60 // Android stops background work that takes over 10 minutes
         private const val MATCHING_MS = 20_000L
     }
 }

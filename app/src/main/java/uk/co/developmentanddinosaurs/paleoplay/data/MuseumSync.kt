@@ -25,6 +25,11 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
         get() = prefs.getBoolean(KEY_SCREENSHOTS, false)
         set(on) = prefs.edit().putBoolean(KEY_SCREENSHOTS, on).apply()
 
+    /** The screenshots Museum had dealt with, when they were last all sent. */
+    var settledScreenshots: Set<String>
+        get() = prefs.getStringSet(KEY_SETTLED, emptySet())?.toSet() ?: emptySet()
+        set(names) = prefs.edit().putStringSet(KEY_SETTLED, names).apply()
+
     private val token: String?
         get() = prefs.getString(KEY_TOKEN, null)
 
@@ -52,6 +57,7 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
             .putString(KEY_USERNAME, connection.username)
             .remove(KEY_HISTORY_SENT)
             .remove(KEY_SCREENSHOTS)
+            .remove(KEY_SETTLED)
             .apply()
     }
 
@@ -157,5 +163,6 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
         const val KEY_STATE = "state"
         const val KEY_HISTORY_SENT = "history_sent"
         const val KEY_SCREENSHOTS = "screenshots"
+        const val KEY_SETTLED = "settled_screenshots"
     }
 }

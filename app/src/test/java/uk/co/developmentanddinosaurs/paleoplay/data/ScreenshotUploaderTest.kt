@@ -1,7 +1,9 @@
 package uk.co.developmentanddinosaurs.paleoplay.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScreenshotUploaderTest {
@@ -54,6 +56,7 @@ class ScreenshotUploaderTest {
         }.send(shots(3))
         assertEquals(listOf("3"), sent)
         assertEquals(1, got.refused)
+        assertTrue(got.settled)
         assertThrows(MuseumRefusedException::class.java) {
             uploader(wants("1", "2")) { throw MuseumRefusedException(507, "no space") }.send(shots(2))
         }
@@ -61,10 +64,12 @@ class ScreenshotUploaderTest {
 
     @Test
     fun `stops when it is turned off, and leaves the rest of a long list`() {
-        uploader(wants("1", "2")) { on = false }.send(shots(2))
+        assertFalse(uploader(wants("1", "2")) { on = false }.send(shots(2)).settled)
         assertEquals(listOf("1"), sent)
         on = true
         val many = shots(ScreenshotUploader.MAX_SENT + 5)
         assertEquals(5, uploader(wants(*many.map { it.info.hash }.toTypedArray())).send(many).left)
+        val gone = ScreenshotUploader.Shot("1", "com.example.game", "2026-12-20", "image/png") { null }
+        assertFalse(uploader(wants("1")).send(listOf(gone)).settled)
     }
 }

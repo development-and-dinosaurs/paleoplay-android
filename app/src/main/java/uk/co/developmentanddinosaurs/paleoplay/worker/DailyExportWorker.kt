@@ -5,7 +5,9 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -21,10 +23,10 @@ import uk.co.developmentanddinosaurs.paleoplay.data.PreferencesStore
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.data.UsageExporter
 import uk.co.developmentanddinosaurs.paleoplay.data.XboxSync
-import java.time.Duration
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -35,31 +37,42 @@ class DailyExportWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result {
+    // One at a time, as opening the app can start one while another is running.
+    override suspend fun doWork(): Result = running.withLock { sync() }
+
+    private suspend fun sync(): Result {
         val store = PreferencesStore(applicationContext)
+        val now = LocalDateTime.now()
+        val last = store.getDailySync()
+        // The rest is only done once a day. Nintendo, Sony and Microsoft don't expect apps like this
+        // one, so it asks them for as little as it can.
+        val daily = SyncTimes.dailyDue(now, last)
+        val tries = if (last.date == now.toLocalDate()) last.tries + 1 else 1
+        // Noted before it starts, so that it counts even if Android stops it part way through.
+        if (daily) store.setDailySync(SyncTimes.Daily(now.toLocalDate(), tries, done = false))
         var shouldRetry = false
         val summaryParts = mutableListOf<String>()
 
         val museum = MuseumSync(applicationContext)
         if (museum.isConnected) {
-            val result = museum.sendRecent(store, includeToday = false)
+            val result = museum.sendRecent(store, includeToday = true)
             summaryParts.add(result.message)
             shouldRetry = result.retry
         }
         val nintendo = NintendoSync(applicationContext, museum)
-        if (museum.isConnected && nintendo.isConnected) {
+        if (daily && museum.isConnected && nintendo.isConnected) {
             val result = nintendo.send()
             summaryParts.add(result.message)
             shouldRetry = shouldRetry || result.retry
         }
         val playStation = PlayStationSync(applicationContext, museum)
-        if (museum.isConnected && playStation.isConnected) {
+        if (daily && museum.isConnected && playStation.isConnected) {
             val result = playStation.send()
             summaryParts.add(result.message)
             shouldRetry = shouldRetry || result.retry
         }
         val xbox = XboxSync(applicationContext, museum)
-        if (museum.isConnected && xbox.isConnected) {
+        if (daily && museum.isConnected && xbox.isConnected) {
             val result = xbox.send()
             summaryParts.add(result.message)
             shouldRetry = shouldRetry || result.retry
@@ -68,12 +81,12 @@ class DailyExportWorker(
         // Last of Museum's, so that it has had time to look up any new games.
         val screenshots = MuseumScreenshots(applicationContext, museum)
         if (screenshots.isOn) {
-            val result = screenshots.send(store)
+            val result = screenshots.send(store, onlyIfChanged = true)
             summaryParts.add(result.message)
             shouldRetry = shouldRetry || result.retry
         }
 
-        if (store.isDriveConnected()) {
+        if (daily && store.isDriveConnected()) {
             when (val auth = DriveAuth.authorize(applicationContext)) {
                 is DriveAuthResult.Authorized -> {
                     val usageRes = DriveUploader.uploadRecentUsage(
@@ -130,7 +143,7 @@ class DailyExportWorker(
         }
 
         // Also support optional local folder exports if configured.
-        store.getExportTreeUri()?.let { treeUri ->
+        store.getExportTreeUri()?.takeIf { daily }?.let { treeUri ->
             val result = UsageExporter.exportRecentDays(
                 context = applicationContext,
                 treeUri = treeUri,
@@ -148,7 +161,7 @@ class DailyExportWorker(
             }
         }
 
-        store.getScreenshotsTreeUri()?.let { shotsUri ->
+        store.getScreenshotsTreeUri()?.takeIf { daily }?.let { shotsUri ->
             val shotResult = ScreenshotSyncer.syncGameScreenshots(
                 context = applicationContext,
                 destTreeUri = shotsUri,
@@ -166,28 +179,59 @@ class DailyExportWorker(
 
         val finishedAt = LocalDateTime.now().format(DISPLAY_FORMATTER)
         val details = if (summaryParts.isEmpty()) "nothing configured" else summaryParts.joinToString(" · ")
-        store.setLastBackgroundSyncSummary("Last nightly sync: $finishedAt ($details)")
+        store.setLastBackgroundSyncSummary("Last sync: $finishedAt ($details)")
+        if (!shouldRetry) {
+            store.setLastSyncMs(System.currentTimeMillis())
+            if (daily) store.setDailySync(SyncTimes.Daily(now.toLocalDate(), tries, done = true))
+        }
 
-        return if (shouldRetry) Result.retry() else Result.success()
+        // A retry can wait for hours, which would stop opening the app from starting another. The
+        // regular sync is never far off anyway.
+        return if (shouldRetry && CATCH_UP_NAME !in tags) Result.retry() else Result.success()
     }
 
     companion object {
         private const val WORK_NAME = "paleoplay_daily_usage_export"
+        private const val CATCH_UP_NAME = "paleoplay_catch_up"
+        private const val SCHEDULE_VERSION = 2 // raise this when the schedule below changes
+        private val running = Mutex()
+
+        /** Whether there's anywhere to send anything. */
+        private fun hasTarget(context: Context, store: PreferencesStore): Boolean =
+            MuseumSync(context).isConnected || store.isDriveConnected() ||
+                store.getExportTreeUri() != null || store.getScreenshotsTreeUri() != null
+
+        /** Makes sure syncs are scheduled, and moves devices that had an older schedule onto this one. */
+        fun ensureScheduled(context: Context) {
+            val store = PreferencesStore(context)
+            if (!store.isAutoExportEnabled() || !hasTarget(context, store)) return
+            val outdated = store.getScheduleVersion() != SCHEDULE_VERSION
+            schedule(context, replaceExisting = outdated)
+            if (outdated) store.setScheduleVersion(SCHEDULE_VERSION)
+        }
+
+        /** Syncs now if it hasn't for a while, for when the app is opened. */
+        fun catchUp(context: Context) {
+            val store = PreferencesStore(context)
+            if (!store.isAutoExportEnabled() || !hasTarget(context, store)) return
+            if (!SyncTimes.shouldCatchUp(System.currentTimeMillis(), store.getLastSyncMs())) return
+            val request = OneTimeWorkRequestBuilder<DailyExportWorker>()
+                .addTag(CATCH_UP_NAME)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(CATCH_UP_NAME, ExistingWorkPolicy.KEEP, request)
+        }
+
         private val DISPLAY_FORMATTER = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.getDefault())
 
         fun schedule(context: Context, replaceExisting: Boolean = false) {
-            val now = LocalDateTime.now()
-            var nextRun = now.with(LocalTime.of(1, 0))
-            if (!nextRun.isAfter(now)) {
-                nextRun = nextRun.plusDays(1)
-            }
-            val initialDelayMinutes = Duration.between(now, nextRun).toMinutes().coerceAtLeast(1)
+            val initialDelayMinutes = SyncTimes.untilNext(LocalDateTime.now()).toMinutes().coerceAtLeast(1)
 
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
-            val request = PeriodicWorkRequestBuilder<DailyExportWorker>(24, TimeUnit.HOURS)
+            val request = PeriodicWorkRequestBuilder<DailyExportWorker>(SyncTimes.EVERY_HOURS, TimeUnit.HOURS)
                 .setInitialDelay(initialDelayMinutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
@@ -223,7 +267,7 @@ class DailyExportWorker(
                                 .format(DISPLAY_FORMATTER)
                             "Scheduled · next run around $formatted"
                         } else {
-                            "Scheduled (~01:00 nightly)"
+                            "Scheduled every few hours"
                         }
                     }
                     else -> null
@@ -232,7 +276,10 @@ class DailyExportWorker(
         }
 
         fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+            WorkManager.getInstance(context).run {
+                cancelUniqueWork(WORK_NAME)
+                cancelUniqueWork(CATCH_UP_NAME)
+            }
         }
     }
 }

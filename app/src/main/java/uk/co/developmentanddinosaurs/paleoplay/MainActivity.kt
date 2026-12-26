@@ -25,6 +25,7 @@ import uk.co.developmentanddinosaurs.paleoplay.data.PlayStationApi
 import uk.co.developmentanddinosaurs.paleoplay.data.ScreenshotSyncer
 import uk.co.developmentanddinosaurs.paleoplay.ui.MainViewModel
 import uk.co.developmentanddinosaurs.paleoplay.ui.PaleoplayScreen
+import uk.co.developmentanddinosaurs.paleoplay.worker.DailyExportWorker
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -138,5 +139,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refresh()
+        DailyExportWorker.catchUp(applicationContext)
     }
 }
