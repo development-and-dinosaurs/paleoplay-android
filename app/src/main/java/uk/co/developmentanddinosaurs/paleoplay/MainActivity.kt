@@ -76,6 +76,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onConnectMuseum = { openMuseum(viewModel.startConnectingMuseum()) },
                     onDisconnectMuseum = viewModel::disconnectMuseum,
+                    onToggleMuseumScreenshots = { on ->
+                        viewModel.setMuseumScreenshots(on)
+                        if (on && !ScreenshotSyncer.hasMediaPermission(this)) {
+                            mediaPermissionLauncher.launch(ScreenshotSyncer.requiredPermission())
+                        }
+                    },
                     onConnectNintendo = { openNintendo(viewModel.startConnectingNintendo()) },
                     onDisconnectNintendo = viewModel::disconnectNintendo,
                     onConnectPlayStation = { openPlayStation(viewModel.startConnectingPlayStation()) },

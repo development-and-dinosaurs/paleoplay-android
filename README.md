@@ -7,7 +7,7 @@ Companion Android app for [Paleoplay](https://github.com/development-and-dinosau
 - Automatically filters `Pictures/Screenshots` for screenshots matching your tracked games and copies only those to a dedicated folder (zero risk of syncing private non-game screenshots).
 - Automatically tracks apps marked `CATEGORY_GAME`, with a built-in **Tracked Apps** picker to include uncategorized games or exclude non-games.
 - Runs a nightly `WorkManager` job (~01:00 local time) that exports `usage-YYYY-MM-DD.json` files (last 7 completed days) and copies new game screenshots (last 14 days).
-- Sends only game playtime to Museum, using a key for that device alone. You can disconnect it from the app or from Museum's settings.
+- Sends game playtime to Museum, and screenshots of your games if you turn that on, using a key for that device alone. You can disconnect it from the app or from Museum's settings.
 
 ## Export format (`usage-YYYY-MM-DD.json`)
 ```json
@@ -33,6 +33,12 @@ Companion Android app for [Paleoplay](https://github.com/development-and-dinosau
 3. Tap **Connect** next to Museum, then approve it on the page that opens.
 
 It sends up to 30 days straight away, depending on how much Android remembers, then syncs every night.
+
+### Game screenshots
+
+Turn on **Game screenshots** under Museum to add screenshots of your tracked games to your log: the last 14 days straight away when you tap **Upload Game Screenshots**, then new ones every night. It's off unless you turn it on, and needs Photos access.
+
+The app works out on your device which game each screenshot shows, and doesn't send any others. They include everything that was on screen, such as messages, and anyone can see them if your Museum profile is public. If you delete one from Museum, the app doesn't send it again.
 
 ### Nintendo Switch (unofficial)
 

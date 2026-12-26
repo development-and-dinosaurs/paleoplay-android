@@ -25,6 +25,26 @@ class MuseumApiTest {
         assertTrue(Regex("https://m/connect-device\\?challenge=[\\w-]{43}&state=[\\w-]{16,64}").matches(MuseumApi("https://m").connectUrl(a)))
     }
 
+    /** The app's real upload steps, once Museum has matched the game that was just sent. */
+    private fun sendsScreenshots(api: MuseumApi, token: String) {
+        // A tiny picture. Bytes after its end are ignored, and make it a new file every run.
+        val png = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        ) + System.nanoTime().toString().toByteArray()
+        fun shot(bytes: ByteArray, pkg: String = "com.innersloth.spacemafia") =
+            ScreenshotUploader.Shot(sha256(bytes.inputStream()), pkg, LocalDate.now().toString(), "image/png") { bytes }
+        val uploader = ScreenshotUploader(
+            { api.wantedScreenshots(token, it) },
+            { info, type, bytes -> api.sendScreenshot(token, info, type, bytes) },
+            pause = { Thread.sleep(15_000) },
+        ) { true }
+        val all = listOf(shot(png), shot("not a picture".toByteArray()), shot(png + 0, "com.example.neverplayed"))
+        assertEquals(ScreenshotUploader.Outcome(sent = 1, refused = 1, waiting = 1, left = 0), uploader.send(all))
+        assertEquals(ScreenshotUploader.Outcome(0, 0, 0, 0), uploader.send(all.take(1)))
+        val refused = assertThrows(MuseumRefusedException::class.java) { api.sendScreenshot(token, all[0].info, "image/png", png) }
+        assertEquals(409, refused.status)
+    }
+
     /** Needs a Museum test server in MUSEUM_TEST_URL and a signed-in session in MUSEUM_TEST_SESSION. */
     @Test
     fun connectsSendsAndDisconnects() {
@@ -60,6 +80,7 @@ class MuseumApiTest {
         )
         api.sendPlaytime(connection.token, listOf(day))
         api.sendPlaytime(connection.token, listOf(day))
+        sendsScreenshots(api, connection.token)
         api.disconnect(connection.token)
         assertThrows(MuseumDisconnectedException::class.java) { api.sendPlaytime(connection.token, listOf(day)) }
     }
