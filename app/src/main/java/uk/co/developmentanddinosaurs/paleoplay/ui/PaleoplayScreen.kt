@@ -330,7 +330,7 @@ private fun SetupCard(
                 subtitle = if (state.isIgnoringBatteryOptimizations) {
                     "Unrestricted"
                 } else {
-                    "Recommended so nightly sync isn't delayed by Doze"
+                    "Recommended so syncs aren't held back"
                 },
                 granted = state.isIgnoringBatteryOptimizations,
                 actionLabel = "Allow",
@@ -345,9 +345,9 @@ private fun SetupCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Nightly Auto-Sync", style = MaterialTheme.typography.bodyLarge)
+                    Text("Auto-Sync", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        state.nextScheduledSyncText ?: "Syncs around 01:00",
+                        state.nextScheduledSyncText ?: "Syncs every few hours",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -379,7 +379,7 @@ private fun MuseumScreenshotsRow(on: Boolean, busy: Boolean, message: String?, o
             Text(
                 when {
                     busy -> "Sending the last 14 days to Museum"
-                    on -> "Sending new ones to Museum every night"
+                    on -> "Sending new ones to Museum automatically"
                     else -> "Optional. Adds them to your game log"
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -425,7 +425,7 @@ private fun MuseumScreenshotsRow(on: Boolean, busy: Boolean, message: String?, o
 }
 
 private val SCREENSHOT_DETAILS = listOf(
-    "This sends screenshots of your tracked games from the last 14 days straight away, then new ones every night. Other photos and screenshots stay on this device.",
+    "This sends screenshots of your tracked games from the last 14 days straight away, then new ones as you take them, within a few hours. Other photos and screenshots stay on this device.",
     "Screenshots show everything that was on screen, such as messages and other players' names. If your Museum profile is public, anyone can see them.",
     "You can delete any of them from Museum, and the app won't send those again.",
 )
