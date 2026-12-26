@@ -20,6 +20,11 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
     val isConnected: Boolean
         get() = token != null
 
+    /** Off until this device's owner turns it on, and again if they connect another account. */
+    var sendsScreenshots: Boolean
+        get() = prefs.getBoolean(KEY_SCREENSHOTS, false)
+        set(on) = prefs.edit().putBoolean(KEY_SCREENSHOTS, on).apply()
+
     private val token: String?
         get() = prefs.getString(KEY_TOKEN, null)
 
@@ -46,6 +51,7 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
             .putString(KEY_TOKEN, connection.token)
             .putString(KEY_USERNAME, connection.username)
             .remove(KEY_HISTORY_SENT)
+            .remove(KEY_SCREENSHOTS)
             .apply()
     }
 
@@ -106,6 +112,14 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
     /** Sends what was read from an Xbox account, and returns what else Museum wants. Throws if it can't. */
     fun sendXbox(report: XboxReport): MuseumApi.AchievementsWanted = withKey { api.sendXbox(it, report) }
 
+    /** Asks which screenshots to send. Throws if it can't. */
+    fun wantedScreenshots(screenshots: List<MuseumApi.ScreenshotInfo>): MuseumApi.ScreenshotsWanted =
+        withKey { api.wantedScreenshots(it, screenshots) }
+
+    /** Sends one screenshot. Throws if it can't. */
+    fun sendScreenshot(info: MuseumApi.ScreenshotInfo, mimeType: String, bytes: ByteArray) =
+        withKey { api.sendScreenshot(it, info, mimeType, bytes) }
+
     private fun <T> withKey(send: (String) -> T): T {
         val key = token ?: throw MuseumDisconnectedException()
         return try {
@@ -142,5 +156,6 @@ class MuseumSync(private val context: Context, private val api: MuseumApi = Muse
         const val KEY_VERIFIER = "verifier"
         const val KEY_STATE = "state"
         const val KEY_HISTORY_SENT = "history_sent"
+        const val KEY_SCREENSHOTS = "screenshots"
     }
 }

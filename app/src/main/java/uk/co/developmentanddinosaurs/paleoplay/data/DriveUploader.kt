@@ -118,12 +118,7 @@ object DriveUploader {
         return try {
             synchronized(syncLock) {
                 val folderId = ensureFolder(accessToken, folderName)
-                val included = store.getCustomIncludedPackages()
-                val excluded = store.getExcludedPackages()
-                val trackedApps = UsageCollector.listInstalledApps(context).filter { app ->
-                    if (app.isDetectedGame) app.packageName !in excluded else app.packageName in included
-                }
-
+                val trackedApps = ScreenshotSyncer.trackedApps(context, store)
                 val candidates = ScreenshotSyncer.findRecentGameScreenshots(context, trackedApps, daysBack)
                 val alreadyUploaded = store.getCopiedScreenshots().toMutableSet()
 

@@ -59,6 +59,7 @@ fun PaleoplayScreen(
     onRequestIgnoreBatteryOptimizations: () -> Unit,
     onConnectMuseum: () -> Unit,
     onDisconnectMuseum: () -> Unit,
+    onToggleMuseumScreenshots: (Boolean) -> Unit,
     onConnectNintendo: () -> Unit,
     onDisconnectNintendo: () -> Unit,
     onConnectPlayStation: () -> Unit,
@@ -110,6 +111,7 @@ fun PaleoplayScreen(
                     onRequestIgnoreBatteryOptimizations = onRequestIgnoreBatteryOptimizations,
                     onConnectMuseum = onConnectMuseum,
                     onDisconnectMuseum = onDisconnectMuseum,
+                    onToggleMuseumScreenshots = onToggleMuseumScreenshots,
                     onConnectNintendo = onConnectNintendo,
                     onDisconnectNintendo = onDisconnectNintendo,
                     onConnectPlayStation = onConnectPlayStation,
@@ -163,6 +165,7 @@ private fun SetupCard(
     onRequestIgnoreBatteryOptimizations: () -> Unit,
     onConnectMuseum: () -> Unit,
     onDisconnectMuseum: () -> Unit,
+    onToggleMuseumScreenshots: (Boolean) -> Unit,
     onConnectNintendo: () -> Unit,
     onDisconnectNintendo: () -> Unit,
     onConnectPlayStation: () -> Unit,
@@ -222,6 +225,8 @@ private fun SetupCard(
             }
 
             if (state.museumConnected) {
+                HorizontalDivider()
+                MuseumScreenshotsRow(on = state.museumScreenshots, onToggle = onToggleMuseumScreenshots)
                 HorizontalDivider()
                 UnofficialRow(
                     name = "Nintendo Switch (unofficial)",
@@ -303,8 +308,8 @@ private fun SetupCard(
 
             HorizontalDivider()
 
-            // Museum doesn't take screenshots from the app, so it doesn't need to see photos.
-            if (state.driveConnected || state.screenshotsFolderName != null) {
+            // Playtime alone doesn't need photos.
+            if (state.museumScreenshots || state.driveConnected || state.screenshotsFolderName != null) {
                 PermissionRow(
                     title = "Photos Access",
                     subtitle = if (state.hasMediaAccess) "Granted" else "Required to filter game screenshots",
@@ -354,6 +359,57 @@ private fun SetupCard(
         }
     }
 }
+
+@Composable
+private fun MuseumScreenshotsRow(on: Boolean, onToggle: (Boolean) -> Unit) {
+    var showDetails by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Game screenshots", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (on) "Sending new ones to Museum every night" else "Optional. Adds them to your game log",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = on, onCheckedChange = { if (it) showDetails = true else onToggle(false) })
+    }
+
+    if (showDetails) {
+        AlertDialog(
+            onDismissRequest = { showDetails = false },
+            title = { Text("Send game screenshots to Museum?") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SCREENSHOT_DETAILS.forEach { Text(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDetails = false
+                    onToggle(true)
+                }) { Text("Turn on") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDetails = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+private val SCREENSHOT_DETAILS = listOf(
+    "This sends screenshots of your tracked games from the last 14 days, then new ones every night. Other photos and screenshots stay on this device.",
+    "Screenshots show everything that was on screen, such as messages and other players' names. If your Museum profile is public, anyone can see them.",
+    "You can delete any of them from Museum, and the app won't send those again.",
+)
 
 private val NINTENDO_WARNING = listOf(
     "Nintendo doesn't offer a way for other apps to read your play history. This uses the private service behind its own Nintendo Store app.",
@@ -504,7 +560,8 @@ private fun ExportCard(
 ) {
     val hasUsageTarget = state.museumConnected || state.driveConnected || state.exportFolderName != null
     val canUploadUsage = (state.hasUsageAccess && hasUsageTarget || state.nintendoConnected || state.playStationConnected || state.xboxConnected) && !state.isExporting
-    val canUploadShots = state.hasMediaAccess && (state.driveConnected || state.screenshotsFolderName != null) && !state.isSyncingScreenshots
+    val hasShotsTarget = state.museumScreenshots || state.driveConnected || state.screenshotsFolderName != null
+    val canUploadShots = state.hasMediaAccess && hasShotsTarget && !state.isSyncingScreenshots
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -538,7 +595,7 @@ private fun ExportCard(
                 )
             }
 
-            if (state.driveConnected || state.screenshotsFolderName != null) {
+            if (hasShotsTarget) {
                 OutlinedButton(
                     onClick = onSyncScreenshotsNow,
                     enabled = canUploadShots,

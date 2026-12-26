@@ -14,6 +14,7 @@ import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuthResult
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
 import uk.co.developmentanddinosaurs.paleoplay.data.GameUsageEntry
 import uk.co.developmentanddinosaurs.paleoplay.data.InstalledAppInfo
+import uk.co.developmentanddinosaurs.paleoplay.data.MuseumScreenshots
 import uk.co.developmentanddinosaurs.paleoplay.data.MuseumSync
 import uk.co.developmentanddinosaurs.paleoplay.data.NintendoSignedOutException
 import uk.co.developmentanddinosaurs.paleoplay.data.NintendoSync
@@ -43,6 +44,7 @@ data class MainUiState(
     val isIgnoringBatteryOptimizations: Boolean = true,
     val museumConnected: Boolean = false,
     val museumUsername: String? = null,
+    val museumScreenshots: Boolean = false,
     val museumBusy: Boolean = false,
     val museumMessage: String? = null,
     val nintendoConnected: Boolean = false,
@@ -76,6 +78,7 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = PreferencesStore(application)
     private val museum = MuseumSync(application)
+    private val museumScreenshots = MuseumScreenshots(application, museum)
     private val nintendo = NintendoSync(application, museum)
     private val playStation = PlayStationSync(application, museum)
     private val xbox = XboxSync(application, museum)
@@ -107,6 +110,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isIgnoringBatteryOptimizations = ignoringBattery,
                 museumConnected = museum.isConnected,
                 museumUsername = museum.username,
+                museumScreenshots = museumScreenshots.isOn,
                 nintendoConnected = nintendo.isConnected,
                 playStationConnected = playStation.isConnected,
                 xboxConnected = xbox.isConnected,
@@ -199,6 +203,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             refresh()
         }
+    }
+
+    fun setMuseumScreenshots(on: Boolean) {
+        museum.sendsScreenshots = on
+        _uiState.update { it.copy(museumScreenshots = on) }
     }
 
     fun startConnectingNintendo(): Uri = nintendo.startConnecting()
@@ -478,6 +487,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastExportSummary = summary,
                     museumConnected = museum.isConnected,
                     museumUsername = museum.username,
+                    museumScreenshots = museumScreenshots.isOn,
                     nintendoConnected = nintendo.isConnected,
                     playStationConnected = playStation.isConnected,
                     xboxConnected = xbox.isConnected,
@@ -490,11 +500,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val ctx = getApplication<Application>()
         val useDrive = store.isDriveConnected()
         val shotsUri = store.getScreenshotsTreeUri()
-        if (!useDrive && shotsUri == null) return
+        val useMuseum = museumScreenshots.isOn
+        if (!useMuseum && !useDrive && shotsUri == null) return
 
         _uiState.update { it.copy(isSyncingScreenshots = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val summary = if (useDrive) {
+            val museumSummary = if (useMuseum) museumScreenshots.send(store).message else null
+            val otherSummary = if (useDrive) {
                 when (val auth = DriveAuth.authorize(ctx)) {
                     is DriveAuthResult.Authorized -> {
                         val res = DriveUploader.uploadRecentScreenshots(
@@ -515,10 +527,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     is DriveAuthResult.Error -> "Drive auth failed: ${auth.message}"
                 }
-            } else {
+            } else if (shotsUri != null) {
                 val res = ScreenshotSyncer.syncGameScreenshots(
                     context = ctx,
-                    destTreeUri = shotsUri!!,
+                    destTreeUri = shotsUri,
                     store = store,
                     daysBack = 14,
                 )
@@ -527,10 +539,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "Copied ${res.copiedCount} new screenshot(s) locally (${res.matchedTotal} matched, ${res.syncedAtIso.take(16).replace('T', ' ')} UTC)"
                 }
+            } else {
+                null
             }
 
+            val summary = listOfNotNull(museumSummary, otherSummary).joinToString("\n")
             store.setLastScreenshotSummary(summary)
-            _uiState.update { it.copy(isSyncingScreenshots = false, lastScreenshotSummary = summary) }
+            _uiState.update {
+                it.copy(
+                    isSyncingScreenshots = false,
+                    lastScreenshotSummary = summary,
+                    museumConnected = museum.isConnected,
+                    museumUsername = museum.username,
+                    museumScreenshots = museumScreenshots.isOn,
+                )
+            }
         }
     }
 }

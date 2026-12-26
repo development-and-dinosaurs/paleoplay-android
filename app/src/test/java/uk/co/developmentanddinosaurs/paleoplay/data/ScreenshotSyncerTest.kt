@@ -12,6 +12,14 @@ class ScreenshotSyncerTest {
     )
 
     @Test
+    fun `reads the day from the name`() {
+        assertEquals("2026-12-13", ScreenshotSyncer.captureDate("Screenshot_20261213-103751~2.png").toString())
+        assertEquals("2026-12-13", ScreenshotSyncer.captureDate("Screenshot_20261213_214500_Balatro.jpg").toString())
+        assertNull(ScreenshotSyncer.captureDate("Screenshot_20261399-103751.png"))
+        assertNull(ScreenshotSyncer.captureDate("IMG_20261213_103751.jpg"))
+    }
+
+    @Test
     fun `matches underscored package with activity suffix`() {
         val got = ScreenshotSyncer.matchTrackedPackage(
             "Screenshot_20261213_214500_jp_pokemon_pokemontcgp_UnityPlayerActivity.png",

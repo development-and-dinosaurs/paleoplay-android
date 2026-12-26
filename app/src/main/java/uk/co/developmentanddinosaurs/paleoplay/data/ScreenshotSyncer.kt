@@ -11,6 +11,8 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 data class ScreenshotCandidate(
@@ -37,6 +39,8 @@ object ScreenshotSyncer {
     // Stock Android / Pixel names screenshots without the app, e.g.
     // Screenshot_20261213-103751.png (or ~2 for duplicates).
     private val BARE_TIMESTAMP = Regex("""^Screenshot_(\d{8})[_-](\d{6})(?:~\d+)?\.([A-Za-z0-9]+)$""", RegexOption.IGNORE_CASE)
+
+    private val NAME_DATE = Regex("""^Screenshot_(\d{8})[_-]""", RegexOption.IGNORE_CASE)
 
     // DATE_TAKEN is stamped when the file is saved, slightly after capture.
     private const val SAVE_LAG_MS = 2_000L
@@ -163,6 +167,21 @@ object ScreenshotSyncer {
     private fun normalizeLabel(raw: String): String =
         raw.lowercase().replace(Regex("[^a-z0-9]+"), "")
 
+    /** The games whose playtime and screenshots are sent. */
+    fun trackedApps(context: Context, store: PreferencesStore): List<InstalledAppInfo> {
+        val included = store.getCustomIncludedPackages()
+        val excluded = store.getExcludedPackages()
+        return UsageCollector.listInstalledApps(context).filter { app ->
+            if (app.isDetectedGame) app.packageName !in excluded else app.packageName in included
+        }
+    }
+
+    /** The day a screenshot was taken, from its name, which uses the device's own time. */
+    internal fun captureDate(displayName: String): LocalDate? {
+        val digits = NAME_DATE.find(displayName)?.groupValues?.get(1) ?: return null
+        return runCatching { LocalDate.parse(digits, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
+    }
+
     fun findRecentGameScreenshots(
         context: Context,
         trackedApps: List<InstalledAppInfo>,
@@ -282,13 +301,7 @@ object ScreenshotSyncer {
             return ScreenshotSyncResult(0, 0, 0, nowIso, "Screenshots folder is not writable")
         }
 
-        val included = store.getCustomIncludedPackages()
-        val excluded = store.getExcludedPackages()
-        val trackedApps = UsageCollector.listInstalledApps(context).filter { app ->
-            if (app.isDetectedGame) app.packageName !in excluded else app.packageName in included
-        }
-
-        val candidates = findRecentGameScreenshots(context, trackedApps, daysBack)
+        val candidates = findRecentGameScreenshots(context, trackedApps(context, store), daysBack)
         val alreadyCopied = store.getCopiedScreenshots().toMutableSet()
 
         var copied = 0

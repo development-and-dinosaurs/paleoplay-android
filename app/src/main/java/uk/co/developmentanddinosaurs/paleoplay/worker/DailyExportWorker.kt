@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuth
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveAuthResult
 import uk.co.developmentanddinosaurs.paleoplay.data.DriveUploader
+import uk.co.developmentanddinosaurs.paleoplay.data.MuseumScreenshots
 import uk.co.developmentanddinosaurs.paleoplay.data.MuseumSync
 import uk.co.developmentanddinosaurs.paleoplay.data.NintendoSync
 import uk.co.developmentanddinosaurs.paleoplay.data.PlayStationSync
@@ -60,6 +61,14 @@ class DailyExportWorker(
         val xbox = XboxSync(applicationContext, museum)
         if (museum.isConnected && xbox.isConnected) {
             val result = xbox.send()
+            summaryParts.add(result.message)
+            shouldRetry = shouldRetry || result.retry
+        }
+
+        // Last of Museum's, so that it has had time to look up any new games.
+        val screenshots = MuseumScreenshots(applicationContext, museum)
+        if (screenshots.isOn) {
+            val result = screenshots.send(store)
             summaryParts.add(result.message)
             shouldRetry = shouldRetry || result.retry
         }
