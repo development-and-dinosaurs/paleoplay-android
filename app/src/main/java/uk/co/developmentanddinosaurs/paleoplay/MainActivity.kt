@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     private val mediaPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-        viewModel.refresh()
+        viewModel.onMediaPermissionAnswered()
     }
 
     private val driveConsentLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -77,8 +77,7 @@ class MainActivity : ComponentActivity() {
                     onConnectMuseum = { openMuseum(viewModel.startConnectingMuseum()) },
                     onDisconnectMuseum = viewModel::disconnectMuseum,
                     onToggleMuseumScreenshots = { on ->
-                        viewModel.setMuseumScreenshots(on)
-                        if (on && !ScreenshotSyncer.hasMediaPermission(this)) {
+                        if (viewModel.setMuseumScreenshots(on)) {
                             mediaPermissionLauncher.launch(ScreenshotSyncer.requiredPermission())
                         }
                     },

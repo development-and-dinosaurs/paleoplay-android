@@ -45,6 +45,8 @@ data class MainUiState(
     val museumConnected: Boolean = false,
     val museumUsername: String? = null,
     val museumScreenshots: Boolean = false,
+    val museumScreenshotsBusy: Boolean = false,
+    val museumScreenshotsMessage: String? = null,
     val museumBusy: Boolean = false,
     val museumMessage: String? = null,
     val nintendoConnected: Boolean = false,
@@ -82,6 +84,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val nintendo = NintendoSync(application, museum)
     private val playStation = PlayStationSync(application, museum)
     private val xbox = XboxSync(application, museum)
+    private var sendOnceAllowed = false
     private var xboxSignIn: XboxSync.SignIn? = null
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -205,9 +208,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setMuseumScreenshots(on: Boolean) {
+    /** Turning it on sends the last 14 days straight away. Returns whether to ask for Photos access first. */
+    fun setMuseumScreenshots(on: Boolean): Boolean {
         museum.sendsScreenshots = on
-        _uiState.update { it.copy(museumScreenshots = on) }
+        _uiState.update { it.copy(museumScreenshots = on, museumScreenshotsMessage = null) }
+        sendOnceAllowed = on && !ScreenshotSyncer.hasMediaPermission(getApplication())
+        if (on && !sendOnceAllowed) sendMuseumScreenshots()
+        return sendOnceAllowed
+    }
+
+    /** Android has asked about photos, whatever the answer was. */
+    fun onMediaPermissionAnswered() {
+        refresh()
+        if (!sendOnceAllowed) return
+        sendOnceAllowed = false
+        sendMuseumScreenshots() // says so if it still can't see them
+    }
+
+    private fun sendMuseumScreenshots() {
+        _uiState.update { it.copy(museumScreenshotsBusy = true, museumScreenshotsMessage = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val message = museumScreenshots.send(store).message
+            // Unless it was turned off in the meantime.
+            _uiState.update { it.copy(museumScreenshotsBusy = false, museumScreenshotsMessage = message.takeIf { museumScreenshots.isOn }) }
+            refresh()
+        }
     }
 
     fun startConnectingNintendo(): Uri = nintendo.startConnecting()

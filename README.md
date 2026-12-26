@@ -36,7 +36,7 @@ It sends up to 30 days straight away, depending on how much Android remembers, t
 
 ### Game screenshots
 
-Turn on **Game screenshots** under Museum to add screenshots of your tracked games to your log: the last 14 days straight away when you tap **Upload Game Screenshots**, then new ones every night. It's off unless you turn it on, and needs Photos access.
+Turn on **Game screenshots** under Museum to add screenshots of your tracked games to your log: the last 14 days straight away, then new ones every night. It's off unless you turn it on, and needs Photos access.
 
 The app works out on your device which game each screenshot shows, and doesn't send any others. They include everything that was on screen, such as messages, and anyone can see them if your Museum profile is public. If you delete one from Museum, the app doesn't send it again.
 

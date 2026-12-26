@@ -226,7 +226,12 @@ private fun SetupCard(
 
             if (state.museumConnected) {
                 HorizontalDivider()
-                MuseumScreenshotsRow(on = state.museumScreenshots, onToggle = onToggleMuseumScreenshots)
+                MuseumScreenshotsRow(
+                    on = state.museumScreenshots,
+                    busy = state.museumScreenshotsBusy,
+                    message = state.museumScreenshotsMessage,
+                    onToggle = onToggleMuseumScreenshots,
+                )
                 HorizontalDivider()
                 UnofficialRow(
                     name = "Nintendo Switch (unofficial)",
@@ -361,7 +366,7 @@ private fun SetupCard(
 }
 
 @Composable
-private fun MuseumScreenshotsRow(on: Boolean, onToggle: (Boolean) -> Unit) {
+private fun MuseumScreenshotsRow(on: Boolean, busy: Boolean, message: String?, onToggle: (Boolean) -> Unit) {
     var showDetails by remember { mutableStateOf(false) }
 
     Row(
@@ -372,10 +377,24 @@ private fun MuseumScreenshotsRow(on: Boolean, onToggle: (Boolean) -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text("Game screenshots", style = MaterialTheme.typography.bodyLarge)
             Text(
-                if (on) "Sending new ones to Museum every night" else "Optional. Adds them to your game log",
+                when {
+                    busy -> "Sending the last 14 days to Museum"
+                    on -> "Sending new ones to Museum every night"
+                    else -> "Optional. Adds them to your game log"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            message?.takeIf { on }?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (busy) {
+            CircularProgressIndicator(modifier = Modifier.padding(end = 12.dp).size(18.dp), strokeWidth = 2.dp)
         }
         Switch(checked = on, onCheckedChange = { if (it) showDetails = true else onToggle(false) })
     }
@@ -406,7 +425,7 @@ private fun MuseumScreenshotsRow(on: Boolean, onToggle: (Boolean) -> Unit) {
 }
 
 private val SCREENSHOT_DETAILS = listOf(
-    "This sends screenshots of your tracked games from the last 14 days, then new ones every night. Other photos and screenshots stay on this device.",
+    "This sends screenshots of your tracked games from the last 14 days straight away, then new ones every night. Other photos and screenshots stay on this device.",
     "Screenshots show everything that was on screen, such as messages and other players' names. If your Museum profile is public, anyone can see them.",
     "You can delete any of them from Museum, and the app won't send those again.",
 )
